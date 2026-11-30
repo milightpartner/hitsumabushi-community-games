@@ -29,6 +29,9 @@ runs:
         PORTAL_BASE_URL: https://milightpartner.jp
         # Same site-wide AdSense client as the portal's index.html.
         PUBLIC_ADSENSE_CLIENT_ID: ca-pub-3165831236819189
+        # Same GA4 property ("ひつまぶし") as the portal, so guide readers who go on to play are tracked as the same users.
+        # Required since hitsudoc 0.2.21; an empty string would disable GA4 (hitsumabushi-community-games#109).
+        PUBLIC_GA_MEASUREMENT_ID: G-G6HGZLXTJ9
       run: |
         npm install --no-save --no-package-lock @milightpartner/hitsudoc@0.2.22
         npx hitsudoc build --site="$DOCS_SITE_URL"
