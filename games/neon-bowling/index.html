@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>ネオン・ボウリング</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      background-color: #0a0b10;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 8px;
+      transition: background-color 0.3s;
+    }
+
+    body.transparent { background-color: transparent !important; }
+    :root:has(body.transparent) { background-color: transparent !important; }
+
+    #app {
+      width: 100%;
+      max-width: 820px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .card {
+      background: rgba(22, 26, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      border-radius: 12px;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.15);
+    }
+
+    /* 上部HUD: タイトル・状況・残り時間 */
+    .hud {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 6px 4px 12px;
+      min-height: 52px;
+    }
+    .hud-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .hud-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .hud-title { color: #00f0ff; font-weight: bold; font-size: 0.75rem; letter-spacing: 1px; white-space: nowrap; }
+    .prompt {
+      flex: 1;
+      min-width: 0;
+      font-weight: bold;
+      font-size: 1rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .timer { display: flex; align-items: center; gap: 8px; }
+    .timer-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+    .timer-fill { height: 100%; width: 0; background: #39ff14; }
+    .timer-fill.low { background: #ff3b5c; }
+    .timer-text { font-size: 0.75rem; color: #94a3b8; min-width: 4.5em; text-align: right; white-space: nowrap; }
+    .spectator-badge {
+      display: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 230, 0, 0.12);
+      border: 1px solid #ffe600;
+      color: #ffe600;
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+    body.spectating .spectator-badge { display: inline-block; }
+    .mute-btn {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 240, 255, 0.4);
+      background: rgba(0, 240, 255, 0.08);
+      color: #fff;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+
+    /* 参加者（🎳 は今投げている人） */
+    .roster { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip {
+      flex: 1 1 22%;
+      min-width: 0;
+      min-height: 32px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(22, 26, 42, 0.85);
+      color: #fff;
+      font-size: 0.8rem;
+      font-family: inherit;
+      text-align: left;
+    }
+    .chip .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .chip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip .state { font-size: 0.75rem; color: #94a3b8; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .chip .total { font-weight: bold; color: #fff; }
+    .chip.watching { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0, 240, 255, 0.4); }
+    .chip.winner { border-color: #ffe600; background: rgba(255, 230, 0, 0.12); }
+    .chip.winner .state { color: #ffe600; font-weight: bold; }
+
+    /* レーン */
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    body.aiming .stage { cursor: grab; }
+    body.aiming.dragging .stage { cursor: grabbing; }
+    .stage-msg {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      text-align: center;
+      color: #94a3b8;
+      font-size: 0.9rem;
+      pointer-events: none;
+    }
+    .stage-msg:empty { display: none; }
+    .banner {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 94%;
+      padding: 4px 14px;
+      border-radius: 999px;
+      background: rgba(10, 11, 16, 0.8);
+      border: 1px solid rgba(0, 240, 255, 0.5);
+      font-weight: bold;
+      font-size: 0.95rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .banner:empty { display: none; }
+    .pop {
+      position: absolute;
+      top: 38%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: clamp(2rem, 11vmin, 4.5rem);
+      font-weight: bold;
+      letter-spacing: 3px;
+      color: #ffe600;
+      text-shadow: 0 0 24px rgba(255, 230, 0, 0.8), 0 0 4px #0a0b10;
+      white-space: nowrap;
+      pointer-events: none;
+      animation: pop-in 0.3s ease-out;
+    }
+    .pop:empty { display: none; }
+    .pop.strike { color: #ff007f; text-shadow: 0 0 24px rgba(255, 0, 127, 0.9), 0 0 4px #0a0b10; }
+    .pop.spare { color: #00f0ff; text-shadow: 0 0 24px rgba(0, 240, 255, 0.9), 0 0 4px #0a0b10; }
+    .pop.miss { color: #94a3b8; text-shadow: 0 0 4px #0a0b10; }
+    @keyframes pop-in {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+      100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    }
+    .hint {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 94%;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(10, 11, 16, 0.75);
+      color: #e2e8f0;
+      font-size: 0.8rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .hint:empty { display: none; }
+
+    /* スコア表（見ているレーンの人） */
+    .scorecard { flex-shrink: 0; display: flex; align-items: stretch; gap: 4px; padding: 4px; }
+    .frame {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 3px 4px;
+      border-radius: 8px;
+      background: rgba(10, 11, 16, 0.5);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      font-variant-numeric: tabular-nums;
+    }
+    .frame.current { border-color: #ffe600; }
+    .frame .label { font-size: 0.65rem; color: #94a3b8; }
+    .frame .marks { font-size: 0.95rem; font-weight: bold; letter-spacing: 2px; min-height: 1.2em; }
+    .frame .score { font-size: 0.8rem; color: #39ff14; min-height: 1.1em; }
+    .frame.total { flex: 0 0 25%; }
+    .frame.total .score { font-size: 1.2rem; font-weight: bold; color: #ffe600; }
+
+    /* 最終結果 */
+    .ranking { flex-shrink: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+    .ranking.hidden { display: none; }
+    .rank-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; min-width: 0; }
+    .rank-row .pos { width: 2.4em; color: #94a3b8; font-weight: bold; flex-shrink: 0; }
+    .rank-row .name { flex: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rank-row .detail { color: #94a3b8; font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .rank-row.first .pos, .rank-row.first .detail { color: #ffe600; }
+
+    @media (max-width: 640px), (max-height: 560px) {
+      .hud-title { display: none; }
+      .prompt { font-size: 0.9rem; }
+      .chip { flex-basis: 40%; padding: 3px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="hud card">
+      <div class="hud-main">
+        <div class="hud-row">
+          <span class="hud-title">NEON BOWLING</span>
+          <span class="prompt" id="prompt">接続中...</span>
+          <span class="spectator-badge">👀 観戦中</span>
+        </div>
+        <div class="timer">
+          <div class="timer-bar"><div class="timer-fill" id="timerFill"></div></div>
+          <span class="timer-text" id="timerText"></span>
+        </div>
+      </div>
+      <button class="mute-btn" id="muteBtn" aria-label="音のオン・オフ">🔊</button>
+    </div>
+
+    <div class="roster" id="roster"></div>
+
+    <div class="stage card" id="stage">
+      <div class="stage-msg" id="stageMsg"></div>
+      <div class="banner" id="banner"></div>
+      <div class="pop" id="pop"></div>
+      <div class="hint" id="hint"></div>
+    </div>
+
+    <div class="scorecard card" id="scorecard"></div>
+
+    <div class="ranking card hidden" id="ranking"></div>
+  </div>
+
+  <script src="https://milightpartner.jp/sdk/0.28.0/hitsumabushi-sdk.js"></script>
+  <!-- 3D描画（three.js）は版を固定して、あとから import() で読み込む -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js"
+      }
+    }
+  </script>
+  <!--
+    ゲームの進行と物理演算はふつうのスクリプトで書く（GAME_READY を3Dの読み込みを待たずに送るため）。
+    3D は見せるだけなので、読み込めなかったときは 3D なしで進める（倒した本数と点数は文字で出る）。
+  -->
+  <script>
+    // ---------- ルール ----------
+    var FRAMES = 3;             // 人数にかかわらず3フレーム
+    var INTRO_MS = 2000;        // 試合開始から投げられるようになるまで
+    var ROLL_MS = 12000;        // 1投の持ち時間。過ぎたら、まっすぐ真ん中に自動で投げる
+    var RESULT_PAUSE_MS = 1400; // 1投の結果を見せてから次の投球まで
+    var RESULT_MS = 3500;       // 全員が投げ終わってから結果を報告するまで（最後の投球を見終える時間）
+    var STRIKE_POINTS = 20;
+    var SPARE_POINTS = 15;
+
+    // ---------- レーンと物理演算 ----------
+    // 上から見た2Dで計算する（単位は cm と秒。x はレーンの横、y はファウルラインからの奥行き）。
+    // 球とピンは円として扱い、ピンは強くぶつかると倒れて、滑りながらほかのピンを倒す。
+    // 四則演算と平方根だけで書いているので、どのブラウザでも同じ投げ方から同じ結果が出る。
+    // 投げ方だけを送れば、全員が同じ投球を自分の画面で再生でき、点数も一致する。
+    var LANE_HALF = 52.5;       // レーンの幅の半分
+    var HEAD_Y = 1830;          // 1番ピンの位置
+    var ROW_GAP = 26.4;         // ピンの列の間隔（30.5cm の正三角形）
+    var PIN_GAP = 30.5;
+    var PIT_Y = HEAD_Y + 3 * ROW_GAP + 60;  // これより奥はピットに落ちる
+    var BALL_R = 10.9;
+    var PIN_R = 6.1;
+    var DOWN_PIN_R = 8.5;       // 倒れたピンは横倒しなので、当たる範囲を少し広くする
+    var BALL_M = 6.5;
+    var PIN_M = 1.6;
+    var FALL_V = 40;            // 立っているピンは、これより速くぶつかられると倒れる
+    var BALL_DECEL = 25;
+    var PIN_DECEL = 260;
+    var HOOK = 120;             // 回転 100 のときの、横へ曲がる加速度（cm/s²）
+    var HOOK_FROM = 1100;       // ここより奥で曲がり始める
+    var SIM_DT = 1 / 240;
+    var SNAP_EVERY = 4;         // 再生用の記録は 1/60 秒ごと
+    var MAX_SIM_S = 8;
+
+    // 投げ方の範囲（送る値は整数）
+    var X_MAX = 40;             // 投げる位置（cm）
+    var AIM_MAX = 60;           // 狙い（横の速さ / 奥への速さ × 1000）
+    var SPEED_MIN = 500;
+    var SPEED_MAX = 1000;
+    var AUTO_THROW = { x: 0, a: 0, v: 750, s: 0 };
+
+    function rack() {
+      var pins = [], id = 1;
+      for (var row = 0; row < 4; row++) {
+        for (var i = 0; i <= row; i++) {
+          pins.push({ id: id++, x: (i - row / 2) * PIN_GAP, y: HEAD_Y + row * ROW_GAP });
+        }
+      }
+      return pins;
+    }
+
+    function clampInt(v, lo, hi) {
+      v = Math.round(Number(v));
+      if (!isFinite(v)) return null;
+      return Math.max(lo, Math.min(hi, v));
+    }
+
+    function sanitizeThrow(p) {
+      if (!p) return null;
+      var t = { x: clampInt(p.x, -X_MAX, X_MAX), a: clampInt(p.a, -AIM_MAX, AIM_MAX), v: clampInt(p.v, SPEED_MIN, SPEED_MAX), s: clampInt(p.s, -100, 100) };
+      if (t.x === null || t.a === null || t.v === null || t.s === null) return null;
+      return t;
+    }
+
+    // 2つの円 A, B の衝突を解く。立っているピンは、倒れるほど強く当たらない限り動かない（重さ無限大として扱う）。
+    function collide(A, rA, mA, B, rB, mB, e, t) {
+      var dx = B.x - A.x, dy = B.y - A.y, rr = rA + rB, d2 = dx * dx + dy * dy;
+      if (d2 >= rr * rr) return;
+      var d = Math.sqrt(d2);
+      var nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : 1;
+      var vn = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny;   // 近づく速さ
+      if (A.standing && vn > FALL_V) knock(A, t);
+      if (B.standing && vn > FALL_V) knock(B, t);
+      var invA = A.standing ? 0 : 1 / mA, invB = B.standing ? 0 : 1 / mB;
+      if (invA + invB === 0) return;
+      // 重なりをほどく
+      var push = (rr - d) / (invA + invB);
+      A.x -= nx * push * invA; A.y -= ny * push * invA;
+      B.x += nx * push * invB; B.y += ny * push * invB;
+      if (vn <= 0) return;
+      var j = (1 + e) * vn / (invA + invB);
+      A.vx -= j * invA * nx; A.vy -= j * invA * ny;
+      B.vx += j * invB * nx; B.vy += j * invB * ny;
+      if (B.down && B.fallT === t) aimFall(B);
+      if (A.down && A.fallT === t) aimFall(A);
+    }
+
+    function knock(pin, t) {
+      pin.standing = false;
+      pin.down = true;
+      pin.fallT = t;
+    }
+
+    // 倒れる向き（描画用）。倒れた瞬間の速さの向き
+    function aimFall(pin) {
+      var s = Math.sqrt(pin.vx * pin.vx + pin.vy * pin.vy);
+      if (s > 0) { pin.fdx = pin.vx / s; pin.fdy = pin.vy / s; }
+    }
+
+    function slow(o, decel, dt) {
+      var s = Math.sqrt(o.vx * o.vx + o.vy * o.vy);
+      if (s === 0) return 0;
+      var k = Math.max(0, s - decel * dt) / s;
+      o.vx *= k;
+      o.vy *= k;
+      return s * k;
+    }
+
+    /**
+     * 1投を計算する。standing は投げる前に立っているピン、p は投げ方 { x, a, v, s }。
+     * 返り値: { knocked, gutter, standing（投げたあと立っているピン）, snaps（再生用の記録）, duration }
+     */
+    function simulateRoll(standing, p) {
+      var ball = { x: p.x, y: 0, vx: p.v * p.a / 1000, vy: p.v, gutter: false };
+      var pins = standing.map(function (q) {
+        return { id: q.id, x: q.x, y: q.y, vx: 0, vy: 0, standing: true, down: false, gone: false, fallT: -1, fdx: 0, fdy: 1 };
+      });
+      var snaps = [];
+      var t = 0;
+      for (var step = 0; ; step++) {
+        // 球
+        if (!ball.gutter) {
+          if (ball.y > HOOK_FROM && ball.y < HEAD_Y) ball.vx += (p.s / 100) * HOOK * SIM_DT;
+          if (ball.x > LANE_HALF || ball.x < -LANE_HALF) {
+            ball.gutter = true;
+            ball.x = ball.x > 0 ? LANE_HALF + 8 : -LANE_HALF - 8;
+            ball.vx = 0;
+          }
+        }
+        var ballSpeed = slow(ball, BALL_DECEL, SIM_DT);
+        ball.x += ball.vx * SIM_DT;
+        ball.y += ball.vy * SIM_DT;
+
+        // 倒れたピン
+        var moving = false;
+        pins.forEach(function (pin) {
+          if (!pin.down || pin.gone) return;
+          if (slow(pin, PIN_DECEL, SIM_DT) > 3) moving = true;
+          pin.x += pin.vx * SIM_DT;
+          pin.y += pin.vy * SIM_DT;
+          if (pin.y > PIT_Y || pin.x > LANE_HALF + 12 || pin.x < -LANE_HALF - 12) pin.gone = true;
+        });
+
+        // ぶつかり合い（ガターの球はピンに届かない）
+        if (!ball.gutter && ball.y < PIT_Y) {
+          pins.forEach(function (pin) {
+            if (!pin.gone) collide(ball, BALL_R, BALL_M, pin, pin.down ? DOWN_PIN_R : PIN_R, PIN_M, 0.75, t);
+          });
+        }
+        for (var i = 0; i < pins.length; i++) {
+          for (var k = i + 1; k < pins.length; k++) {
+            var a = pins[i], b = pins[k];
+            if (a.gone || b.gone || (a.standing && b.standing)) continue;
+            collide(a, a.down ? DOWN_PIN_R : PIN_R, PIN_M, b, b.down ? DOWN_PIN_R : PIN_R, PIN_M, 0.6, t);
+          }
+        }
+
+        if (step % SNAP_EVERY === 0) {
+          snaps.push({
+            b: [ball.x, ball.y],
+            p: pins.map(function (pin) { return [pin.x, pin.y, pin.down ? 1 : 0, pin.gone ? 1 : 0]; })
+          });
+        }
+        t += SIM_DT;
+        var ballDone = ball.y > PIT_Y || ballSpeed < 5;
+        if ((ballDone && !moving) || t > MAX_SIM_S) break;
+      }
+      // 最後の状態も記録する
+      snaps.push({ b: [ball.x, ball.y], p: pins.map(function (pin) { return [pin.x, pin.y, pin.down ? 1 : 0, pin.gone ? 1 : 0]; }) });
+      return {
+        knocked: pins.filter(function (pin) { return pin.down; }).length,
+        gutter: ball.gutter,
+        standing: pins.filter(function (pin) { return pin.standing; }).map(function (pin) { return { id: pin.id, x: pin.x, y: pin.y }; }),
+        falls: pins.map(function (pin) { return { id: pin.id, fallT: pin.fallT, fdx: pin.fdx, fdy: pin.fdy }; }),
+        snaps: snaps,
+        duration: t
+      };
+    }
+
+    // 狙いの線: ピンに当たる前までの、球だけの道筋（simulateRoll の球と同じ式で動かす）。
+    // 返り値は [x, y] の配列。ガターに落ちたらそこで終わる。
+    function ballPath(p) {
+      var ball = { x: p.x, y: 0, vx: p.v * p.a / 1000, vy: p.v };
+      var pts = [[ball.x, 0]];
+      for (var step = 0; step < MAX_SIM_S / SIM_DT; step++) {
+        if (ball.y > HOOK_FROM && ball.y < HEAD_Y) ball.vx += (p.s / 100) * HOOK * SIM_DT;
+        slow(ball, BALL_DECEL, SIM_DT);
+        ball.x += ball.vx * SIM_DT;
+        ball.y += ball.vy * SIM_DT;
+        if (step % 12 === 0) pts.push([ball.x, ball.y]);
+        if (ball.x > LANE_HALF || ball.x < -LANE_HALF || ball.y >= HEAD_Y - PIN_GAP) break;
+      }
+      pts.push([ball.x, ball.y]);
+      return pts;
+    }
+
+    // ---------- 点数 ----------
+    // ストライク（1投目で10本）は20点、スペア（2投で10本）は15点、それ以外は倒した本数。
+    function frameScore(fr) {
+      if (fr[0] === 10) return STRIKE_POINTS;
+      if (fr.length === 2 && fr[0] + fr[1] === 10) return SPARE_POINTS;
+      return fr.reduce(function (s, v) { return s + v; }, 0);
+    }
+    function frameDone(fr) { return fr[0] === 10 || fr.length === 2; }
+    function laneTotal(lane) {
+      return lane.frames.reduce(function (s, fr) { return s + (frameDone(fr) ? frameScore(fr) : fr.reduce(function (a, v) { return a + v; }, 0)); }, 0);
+    }
+    function laneDone(lane) { return lane.frames.length === frameCount && frameDone(lane.frames[frameCount - 1]); }
+    function countOf(lane, kind) {
+      return lane.frames.filter(function (fr) {
+        return kind === 'strike' ? fr[0] === 10 : fr[0] !== 10 && fr.length === 2 && fr[0] + fr[1] === 10;
+      }).length;
+    }
+
+    // 次に投げるのが何フレーム目の何投目か（0始まり）。投げ終わっていれば null
+    function nextRoll(lane) {
+      if (laneDone(lane)) return null;
+      var last = lane.frames[lane.frames.length - 1];
+      if (!last || frameDone(last)) return { f: lane.frames.length, r: 0 };
+      return { f: lane.frames.length - 1, r: 1 };
+    }
+
+    // 投げ方を1つ反映する。p が null なら、投げなかった1投（0本）として扱う（回線が切れた人の分）
+    function applyThrow(lane, p) {
+      var at = nextRoll(lane);
+      if (!at) return null;
+      var standing = at.r === 0 ? rack() : lane.standing;
+      var res = p ? simulateRoll(standing, p) : { knocked: 0, gutter: false, standing: standing, falls: [], snaps: [], duration: 0 };
+      if (at.r === 0) lane.frames.push([res.knocked]);
+      else lane.frames[at.f].push(res.knocked);
+      lane.throws.push(p);
+      lane.standing = frameDone(lane.frames[at.f]) ? rack() : res.standing;
+      res.f = at.f;
+      res.r = at.r;
+      res.before = standing;
+      res.frame = lane.frames[at.f].slice();
+      return res;
+    }
+
+    function newLane() { return { frames: [], throws: [], standing: rack() }; }
+
+    // ---------- 試合の状態 ----------
+    var config = null;
+    var myId = null;
+    var isPlayer = false;
+    var teamMode = false;
+    var players = {};           // id -> { name, unit, isCpu, seat }
+    var units = [];
+    var unitInfo = {};          // unit -> { name, color, members }
+    // レーンは勝ち負けの単位ごと（個人戦は1人、チーム戦は1チーム）。チームはメンバーがフレームごとに交互に投げる
+    var lanes = {};             // unit -> { frames, throws, standing }
+    var frameCount = FRAMES;
+    var turnOrder = [];         // レーンの投げる順番（unit の並び）
+    var playAt = 0;             // 最初の人が投げられるようになる時刻（このクライアントの時計）
+    var rollDeadline = 0;       // 自分の今の投球の締め切り
+    var animEndAt = 0;          // 最後に再生が終わった時刻
+    var result = null;          // { ranking, totals }
+    var resultAt = 0;
+    var overSent = false;
+    var anim = null;            // 再生中の投球 { id, res, startAt }
+    var animQueue = [];
+    var lastView = null;        // 最後に映したレーン { u, id }（全員が投げ終わったあとも映す）
+    var lastAnim = null;        // 最後に再生し終えた投球（結果を見せている間は、その最後の様子を映す）
+    var lastPop = null;         // { text, cls, until }
+    var gmTurn = null;          // 進行役だけ: 今の投球 { key, at }（いつから投げられる状態か）
+    var ticker = null;
+
+    function unitOf(id) { return players[id] ? players[id].unit : null; }
+    function nameOf(id) {
+      if (id === myId) return 'あなた';
+      return players[id] ? players[id].name : id;
+    }
+    function unitName(u) { return teamMode ? unitInfo[u].name : nameOf(u); }
+
+    // レーンの投げる順番。席の順（チーム戦はチームの並び）で、連戦では先頭を1つずつずらす
+    function makeTurnOrder() {
+      var shift = (config.matchNumber - 1) % units.length;
+      return units.slice(shift).concat(units.slice(0, shift));
+    }
+
+    // そのレーンのフレーム f を投げる人。チームはメンバーがフレームごとに交互に投げる
+    function bowlerOf(u, f) {
+      var m = unitInfo[u].members;
+      return m[f % m.length];
+    }
+
+    // 今の番。フレームごとにレーンの順番に回り、1フレーム（最大2投）を投げ終えたら次のレーン。
+    // 投げ方の記録だけで決まるので、全員が同じ番を指す。全員が投げ終わっていれば null
+    function currentTurn() {
+      for (var f = 0; f < frameCount; f++) {
+        for (var i = 0; i < turnOrder.length; i++) {
+          var u = turnOrder[i], fr = lanes[u].frames[f];
+          if (!fr || !frameDone(fr)) return { u: u, f: f, id: bowlerOf(u, f) };
+        }
+      }
+      return null;
+    }
+    function currentBowler() { var t = currentTurn(); return t ? t.id : null; }
+
+    // 再生が全部終わって、結果を見せる間も過ぎた時刻。今の人はここから投げられる
+    function idle() { return !anim && !animQueue.length; }
+    function readyAt() { return Math.max(playAt, animEndAt + RESULT_PAUSE_MS); }
+
+    // 投げ方を記録する。自分・届いた投げ方・CPU（進行役が決める）のどれもここを通る。
+    // 今の番の人の投球だけを受け付ける。
+    function recordThrow(id, p, now) {
+      if (result || id !== currentBowler()) return null;
+      var u = unitOf(id);
+      var res = applyThrow(lanes[u], p);
+      queueAnim(u, id, res, now);
+      if (Hitsumabushi.isGameMaster()) {
+        publishState();
+        if (currentBowler() === null) finalize(now);
+      }
+      render(now);
+      return res;
+    }
+
+    function publishState() {
+      if (!Hitsumabushi.isGameMaster()) return;
+      var throws = {};
+      Object.keys(lanes).forEach(function (u) { throws[u] = lanes[u].throws; });
+      Hitsumabushi.setMatchState({ playWall: playAt, throws: throws, result: result });
+    }
+
+    // 進行役だけが順位を決めて配る。合計点、ストライクの数、スペアの数、投げる順番が先の順。
+    // 投げる順番は連戦で1つずつずれるので、同点の勝ち負けが同じ人（チーム）に偏らない。
+    function finalize(now) {
+      if (result) return;
+      var totals = {};
+      units.forEach(function (u) { totals[u] = laneTotal(lanes[u]); });
+      var ranking = units.slice().sort(function (a, b) {
+        return totals[b] - totals[a] || countOf(lanes[b], 'strike') - countOf(lanes[a], 'strike')
+          || countOf(lanes[b], 'spare') - countOf(lanes[a], 'spare') || turnOrder.indexOf(a) - turnOrder.indexOf(b);
+      });
+      Hitsumabushi.sendGameData({ type: 'RESULT', ranking: ranking, totals: totals });
+      applyResult({ ranking: ranking, totals: totals }, now);
+      publishState();
+    }
+
+    function applyResult(r, now) {
+      result = r;
+      resultAt = now;
+    }
+
+    // ---------- 自分の投球 ----------
+    function myLane() { return isPlayer ? lanes[unitOf(myId)] : null; }
+    function canThrow(now) {
+      return isPlayer && !result && Hitsumabushi.phase !== 'over' && currentBowler() === myId
+        && idle() && now >= readyAt();
+    }
+
+    function throwBall(p, now) {
+      if (!canThrow(now)) return;
+      p = sanitizeThrow(p);
+      if (!p) return;
+      // 締め切りは次に自分の番が来たときに決め直す（この投球の締め切りを持ち越さない）
+      rollDeadline = 0;
+      Hitsumabushi.sendGameData({ type: 'THROW', p: p });
+      beep(220, 120, 'triangle');
+      recordThrow(myId, p, now);
+    }
+
+    // スワイプ: 始めた横の位置が投げる位置、向きが狙い、終わり際の速さが球の速さ、
+    // 前半と後半の向きの違いが回転（右へ曲がるようになぞると、球も右へ曲がる）。
+    var swipe = null;           // { pts: [[x, y, t]], w, h }
+    function stagePoint(e) {
+      var r = stageEl.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top, r.width, r.height];
+    }
+    function onPointerDown(e) {
+      unlockAudio();
+      if (!canThrow(Date.now())) return;
+      var p = stagePoint(e);
+      if (!p[2] || !p[3]) return;
+      e.preventDefault();
+      swipe = { pts: [[p[0], p[1], Date.now()]], w: p[2], h: p[3] };
+      try { stageEl.setPointerCapture(e.pointerId); } catch (err) { /* マウス以外で捕捉できない環境では捕捉なしで続ける */ }
+    }
+    function onPointerMove(e) {
+      if (!swipe) return;
+      var p = stagePoint(e);
+      swipe.pts.push([p[0], p[1], Date.now()]);
+    }
+    function onPointerUp(e) {
+      if (!swipe) return;
+      var p = stagePoint(e);
+      swipe.pts.push([p[0], p[1], Date.now()]);
+      var s = swipe;
+      swipe = null;
+      var params = swipeToThrow(s);
+      if (params) throwBall(params, Date.now());
+    }
+
+    function swipeToThrow(s) {
+      var pts = s.pts, first = pts[0], last = pts[pts.length - 1];
+      var dx = last[0] - first[0], dy = last[1] - first[1];
+      if (-dy < s.h * 0.08) return null;          // 上へなぞっていない
+      // 終わり際（最後の 150ms）の速さ。画面の高さを1とする
+      var from = first;
+      for (var i = pts.length - 1; i >= 0; i--) {
+        if (last[2] - pts[i][2] >= 150) { from = pts[i]; break; }
+        from = pts[i];
+      }
+      var dt = Math.max(16, last[2] - from[2]);
+      var speed = ((from[1] - last[1]) / s.h) / (dt / 1000);
+      var mid = pts[Math.floor(pts.length / 2)];
+      var dir1 = (mid[0] - first[0]) / Math.max(1, first[1] - mid[1]);
+      var dir2 = (last[0] - mid[0]) / Math.max(1, mid[1] - last[1]);
+      return {
+        x: laneXAt(first[0], s.w),
+        a: (dx / -dy) * 120,
+        v: 450 + speed * 220,
+        s: (dir2 - dir1) * 120
+      };
+    }
+
+    // 画面の横の位置（ステージの左端からの px）を、投げる位置（レーンの横の cm）に直す。
+    // 3D があれば、ファウルラインの手前の球の位置で、レーンの両端が画面のどこに映るかから求める
+    // （指を置いた場所の真下に球が来る）。3D が無ければ、画面の幅をレーンに当てはめる。
+    function laneXAt(px, w) {
+      var x;
+      if (camera && THREE) {
+        var center = new THREE.Vector3(toSceneX(0), BALL_R / 100, BALL_REST_Z).project(camera);
+        var edge = new THREE.Vector3(toSceneX(LANE_HALF), BALL_R / 100, BALL_REST_Z).project(camera);
+        var cpx = (center.x + 1) / 2 * w, epx = (edge.x + 1) / 2 * w;
+        x = epx === cpx ? 0 : LANE_HALF * (px - cpx) / (epx - cpx);
+      } else {
+        x = ((px - w / 2) / w) * 140;
+      }
+      return Math.max(-X_MAX, Math.min(X_MAX, x));
+    }
+
+    // ---------- 進行役の手番の管理（CPU と、回線が切れた人） ----------
+    // 今の人が投げられるようになってから、CPU は少し考えて投げる。人が持ち時間を過ぎても
+    // 投げてこなければ（回線が切れた人）、投げなかった1投（0本）として配って試合を進める。
+    var CPU_THINK_MS = [900, 1800];
+    var GRACE_MS = 3000;
+    function gmStep(now) {
+      var id = currentBowler();
+      if (!id || !idle() || now < readyAt()) { gmTurn = null; return; }
+      var key = id + ':' + lanes[unitOf(id)].throws.length;
+      if (!gmTurn || gmTurn.key !== key) {
+        gmTurn = { key: key, at: now, think: CPU_THINK_MS[0] + Math.random() * (CPU_THINK_MS[1] - CPU_THINK_MS[0]) };
+      }
+      if (players[id].isCpu) {
+        if (now < gmTurn.at + gmTurn.think) return;
+        // 真ん中より少し右（1番と3番のピンの間）を狙う。狙いと強さは少しぶれる
+        var p = sanitizeThrow({
+          x: 8 + (Math.random() - 0.5) * 16,
+          a: (Math.random() - 0.5) * 24,
+          v: 700 + Math.random() * 220,
+          s: (Math.random() - 0.5) * 50
+        });
+        Hitsumabushi.sendGameData({ type: 'THROW', id: id, p: p });
+        recordThrow(id, p, now);
+      } else if (id !== myId && now >= gmTurn.at + ROLL_MS + GRACE_MS) {
+        Hitsumabushi.sendGameData({ type: 'THROW', id: id, p: null });
+        recordThrow(id, null, now);
+      }
+    }
+
+    // ---------- 進行 ----------
+    function tick() {
+      if (!config) return;
+      if (Hitsumabushi.phase === 'over') return;
+      var now = Date.now();
+
+      // 再生が終わったら、次の再生へ
+      if (anim && now >= anim.startAt + anim.res.duration * 1000) {
+        showPop(anim.res, now);
+        lastAnim = anim;
+        anim = animQueue.length ? startAnim(animQueue.shift(), now) : null;
+        if (!anim) animEndAt = now;
+      }
+
+      if (!result) {
+        if (canThrow(now)) {
+          if (!rollDeadline) rollDeadline = now + ROLL_MS;
+          if (now >= rollDeadline) throwBall(AUTO_THROW, now);
+        } else if (currentBowler() !== myId) {
+          rollDeadline = 0;
+        }
+        if (Hitsumabushi.isGameMaster()) gmStep(now);
+      }
+      if (result && Hitsumabushi.isGameMaster() && !overSent && idle() && now >= Math.max(resultAt, animEndAt) + RESULT_MS) {
+        overSent = true;
+        if (teamMode) Hitsumabushi.sendGameOver({ winnerTeamId: result.ranking[0], rankings: result.ranking });
+        else Hitsumabushi.sendGameOver({ winnerPlayerId: result.ranking[0], rankings: result.ranking });
+        return;
+      }
+      render(now);
+    }
+
+    // ---------- 再生 ----------
+    function queueAnim(u, id, res, now) {
+      lastView = { u: u, id: id };
+      if (anim) animQueue.push({ u: u, id: id, res: res });
+      else anim = startAnim({ u: u, id: id, res: res }, now);
+    }
+    function startAnim(item, now) {
+      return { u: item.u, id: item.id, res: item.res, startAt: now };
+    }
+
+    function showPop(res, now) {
+      var text, cls = '';
+      var fr = res.frame;
+      if (res.r === 0 && fr[0] === 10) { text = 'STRIKE!'; cls = 'strike'; beep(880, 350, 'triangle', 0.08); }
+      else if (res.r === 1 && fr[0] + fr[1] === 10) { text = 'SPARE!'; cls = 'spare'; beep(660, 300, 'triangle', 0.08); }
+      else if (res.gutter && res.knocked === 0) { text = 'GUTTER'; cls = 'miss'; beep(120, 250, 'sawtooth', 0.05); }
+      else { text = res.knocked + '本'; cls = res.knocked === 0 ? 'miss' : ''; beep(440, 120); }
+      lastPop = { text: text, cls: cls, until: now + RESULT_PAUSE_MS };
+    }
+
+    // 映すレーンと投げる人: 再生中と、結果を見せている間はその投球。そうでなければ今の番
+    function view() {
+      if (anim) return { u: anim.u, id: anim.id };
+      if (lastView && Date.now() < animEndAt + RESULT_PAUSE_MS) return lastView;
+      var t = currentTurn();
+      if (t) return { u: t.u, id: t.id };
+      return lastView || { u: turnOrder[0], id: bowlerOf(turnOrder[0], 0) };
+    }
+
+    // 投げた結果は計算した時点で分かるが、再生が終わるまで点数を出さない（結果を先に見せない）。
+    // 再生中と再生待ちの投球の分を除いたフレームを、表示に使う。
+    function pendingRolls(u) {
+      return (anim && anim.u === u ? 1 : 0) + animQueue.filter(function (a) { return a.u === u; }).length;
+    }
+    function shownLane(u) {
+      var lane = lanes[u], n = pendingRolls(u);
+      if (!n) return lane;
+      var frames = lane.frames.map(function (fr) { return fr.slice(); });
+      while (n-- > 0 && frames.length) {
+        frames[frames.length - 1].pop();
+        if (!frames[frames.length - 1].length) frames.pop();
+      }
+      return { frames: frames };
+    }
+    // 決着も、最後の投球の再生が終わってから見せる
+    function resultShown() { return !!result && idle(); }
+
+    // 映すレーンの今の様子（球とピン）。再生中は記録をたどり、それ以外は立っているピンだけ。
+    function laneView(now) {
+      var u = view().u;
+      // 結果を見せている間は、再生し終えた投球の最後の様子（倒れたピン）を映す
+      var showing = anim || (lastAnim && now < animEndAt + RESULT_PAUSE_MS ? lastAnim : null);
+      if (showing) {
+        var res = showing.res;
+        var el = (now - showing.startAt) / 1000;
+        var idx = Math.min(res.snaps.length - 1, Math.floor(el * 60));
+        var snap = res.snaps[idx];
+        if (snap) {
+          return {
+            ball: snap.b,
+            el: el,
+            pins: res.before.map(function (q, i) {
+              var s = snap.p[i], f = res.falls[i];
+              return { id: q.id, x: s[0], y: s[1], down: !!s[2], gone: !!s[3], fallT: f.fallT, fdx: f.fdx, fdy: f.fdy };
+            })
+          };
+        }
+      }
+      var lane = lanes[u];
+      return {
+        ball: null,
+        el: 0,
+        pins: (lane ? lane.standing : rack()).map(function (q) { return { id: q.id, x: q.x, y: q.y, down: false, gone: false }; })
+      };
+    }
+
+    // ---------- 音 ----------
+    var audio = null;
+    var muted = false;
+    function unlockAudio() {
+      if (audio) return;
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audio = new Ctx();
+      if (audio.state === 'suspended') audio.resume();
+    }
+    function beep(freq, ms, type, gain) {
+      if (!audio || muted) return;
+      var osc = audio.createOscillator();
+      var g = audio.createGain();
+      osc.type = type || 'square';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(gain || 0.06, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + ms / 1000);
+      osc.connect(g);
+      g.connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + ms / 1000);
+    }
+
+    // ---------- 表示 ----------
+    var stageEl, stageMsgEl, promptEl, timerFillEl, timerTextEl, rosterEl, bannerEl, popEl, hintEl, scorecardEl, rankingEl;
+    var rosterKey = null;
+    var cardKey = null;
+    var rankingKey = null;
+
+    function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+    function render(now) {
+      if (!config) return;
+      renderHud(now);
+      renderRoster();
+      renderStageText(now);
+      renderScorecard();
+      renderRanking();
+    }
+
+    function renderHud(now) {
+      // 再生中はその投球の人、再生が終わったら次に投げる人を出す
+      var t = currentTurn(), v = anim || !t ? view() : { u: t.u, id: t.id };
+      var at = nextRoll(shownLane(v.u)), aiming = canThrow(now), text;
+      if (resultShown()) text = '決着！';
+      else if (now < playAt) text = 'まもなくスタート';
+      else if (aiming) text = 'あなたの番！ フレーム ' + (at.f + 1) + '/' + FRAMES + '・' + (at.r + 1) + '投目';
+      else text = (v.id === myId ? 'あなたの番' : nameOf(v.id) + ' の番') + (at ? '・フレーム ' + (at.f + 1) + '/' + FRAMES : '');
+      setText(promptEl, text);
+
+      // 残り時間は、今の番の人のものを全員に見せる（自分の番なら自分の締め切り）
+      var waiting = !result && !!currentTurn() && idle() && now >= readyAt();
+      var left = !waiting ? 0 : aiming && rollDeadline ? Math.max(0, rollDeadline - now) : Math.max(0, readyAt() + ROLL_MS - now);
+      timerFillEl.style.width = ((left / ROLL_MS) * 100).toFixed(1) + '%';
+      timerFillEl.classList.toggle('low', waiting && left <= 4000);
+      setText(timerTextEl, waiting ? '残り ' + Math.ceil(left / 1000) + '秒' : '');
+      document.body.classList.toggle('aiming', aiming);
+      document.body.classList.toggle('dragging', aiming && !!swipe);
+    }
+
+    function renderRoster() {
+      // 🎳 の印は上の表示と同じく、再生中はその投球の人、再生が終わったら次に投げる人に付ける
+      var shown = resultShown(), bowler = shown ? null : anim || !currentTurn() ? view().id : currentBowler();
+      var key = JSON.stringify([bowler, shown && result.ranking, units.map(function (u) { return shownLane(u).frames; })]);
+      if (key === rosterKey) return;
+      rosterKey = key;
+      rosterEl.innerHTML = '';
+      config.players.forEach(function (p) {
+        var u = unitOf(p.id), lane = shownLane(u);
+        var chip = document.createElement('div');
+        chip.className = 'chip' + (p.id === bowler ? ' watching' : '');
+        chip.setAttribute('data-player', p.id);
+        var dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = unitInfo[u].color;
+        var name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = nameOf(p.id);
+        var state = document.createElement('span');
+        state.className = 'state';
+        if (shown) {
+          var rank = result.ranking.indexOf(u) + 1;
+          state.textContent = rank + '位 ' + laneTotal(lane) + '点';
+          if (rank === 1) chip.className += ' winner';
+        } else {
+          // チーム戦では、メンバーの欄にチームの合計点を出す
+          var total = document.createElement('span');
+          total.className = 'total';
+          total.textContent = laneTotal(lane) + '点';
+          if (p.id === bowler) state.appendChild(document.createTextNode('🎳 '));
+          state.appendChild(total);
+        }
+        chip.appendChild(dot);
+        chip.appendChild(name);
+        chip.appendChild(state);
+        rosterEl.appendChild(chip);
+      });
+    }
+
+    function renderStageText(now) {
+      var banner = '';
+      if (resultShown()) banner = '🏆 ' + unitName(result.ranking[0]) + (!teamMode && result.ranking[0] === myId ? 'の勝ち！' : ' の勝ち！');
+      else if (now >= playAt && view().id !== myId) {
+        var v = view();
+        banner = '🎳 ' + nameOf(v.id) + (teamMode ? '（' + unitInfo[v.u].name + '）' : '') + ' の投球';
+      }
+      setText(bannerEl, banner);
+
+      var showPop = lastPop && now < lastPop.until;
+      setText(popEl, showPop ? lastPop.text : '');
+      var cls = 'pop' + (showPop && lastPop.cls ? ' ' + lastPop.cls : '');
+      if (popEl.className !== cls) popEl.className = cls;
+
+      setText(hintEl, throwHint(now));
+    }
+
+    // 投げ方の案内。なぞっている間は、そのまま投げたときのパワーとカーブを出す
+    function throwHint(now) {
+      if (!isPlayer || !(canThrow(now) || (now < playAt && currentBowler() === myId))) return '';
+      if (!swipe) return '投げたい位置に指を置いて、上へはらう';
+      var p = sanitizeThrow(swipeToThrow(swipe));
+      if (!p) return 'そのまま上へはらう';
+      var n = Math.round(((p.v - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)) * 5);
+      var power = new Array(n + 1).join('■') + new Array(6 - n).join('□');
+      var curve = p.s >= 15 ? '　カーブ →' : p.s <= -15 ? '　カーブ ←' : '';
+      return 'パワー ' + power + curve;
+    }
+
+    function marksOf(fr) {
+      if (!fr) return '';
+      if (fr[0] === 10) return 'X';
+      var a = fr[0] === 0 ? '-' : String(fr[0]);
+      if (fr.length < 2) return a;
+      if (fr[0] + fr[1] === 10) return a + ' /';
+      return a + ' ' + (fr[1] === 0 ? '-' : String(fr[1]));
+    }
+
+    function renderScorecard() {
+      var u = view().u, lane = lanes[u] ? shownLane(u) : null;
+      var key = JSON.stringify([u, lane && lane.frames]);
+      if (key === cardKey) return;
+      cardKey = key;
+      scorecardEl.innerHTML = '';
+      if (!lane) return;
+      var at = nextRoll(lane);
+      for (var f = 0; f < FRAMES; f++) {
+        var fr = lane.frames[f];
+        var cell = document.createElement('div');
+        cell.className = 'frame' + (at && at.f === f ? ' current' : '');
+        cell.setAttribute('data-frame', String(f + 1));
+        // チーム戦では、そのフレームを投げる人の名前も出す
+        [['label', 'F' + (f + 1) + (teamMode ? ' ' + nameOf(bowlerOf(u, f)) : '')], ['marks', marksOf(fr)], ['score', fr && frameDone(fr) ? String(frameScore(fr)) : '']].forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          cell.appendChild(span);
+        });
+        scorecardEl.appendChild(cell);
+      }
+      var total = document.createElement('div');
+      total.className = 'frame total';
+      [['label', '合計'], ['marks', ''], ['score', String(laneTotal(lane))]].forEach(function (c) {
+        var span = document.createElement('span');
+        span.className = c[0];
+        span.textContent = c[1];
+        total.appendChild(span);
+      });
+      scorecardEl.appendChild(total);
+    }
+
+    function renderRanking() {
+      var shown = resultShown();
+      var key = shown ? result.ranking.join(',') : '';
+      if (key === rankingKey) return;
+      rankingKey = key;
+      rankingEl.classList.toggle('hidden', !shown);
+      rankingEl.innerHTML = '';
+      if (!shown) return;
+      result.ranking.forEach(function (u, i) {
+        var row = document.createElement('div');
+        row.className = 'rank-row' + (i === 0 ? ' first' : '');
+        row.setAttribute('data-unit', u);
+        [['pos', (i + 1) + '位'], ['name', unitName(u)], ['detail', result.totals[u] + '点']].forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          row.appendChild(span);
+        });
+        rankingEl.appendChild(row);
+      });
+    }
+
+    // ---------- 3D ----------
+    // three.js が読み込めたときだけ動く。レーンの座標（cm）を、three の座標（m）に直して描く。
+    // x → x、y（奥行き）→ z、高さ → y。
+    var THREE = null;
+    var renderer = null, scene = null, camera = null;
+    var ballMesh = null, pinMeshes = [], camZ = -1.4, aimLine = null;
+    var BALL_REST_Z = 0.35;     // 投げる前の球の位置（ファウルラインの少し奥）
+
+    // カメラはレーンの手前から奥（+z）を向いているので、three の x は画面では左右が逆に映る。
+    // レーンの x（右が +）を、画面でも右に映るよう反転して置く。
+    function toSceneX(x) { return -x / 100; }
+
+    var AIM_POINTS = 64;
+    function updateAimLine(p, color) {
+      if (!aimLine) return;
+      if (!p) { aimLine.visible = false; return; }
+      var path = ballPath(p), pos = aimLine.geometry.attributes.position;
+      for (var i = 0; i < AIM_POINTS; i++) {
+        var q = path[Math.min(path.length - 1, Math.floor(i * (path.length - 1) / (AIM_POINTS - 1)))];
+        pos.setXYZ(i, toSceneX(q[0]), 0.012, q[1] / 100);
+      }
+      pos.needsUpdate = true;
+      aimLine.computeLineDistances();
+      aimLine.material.color.setHex(hexNum(color));
+      aimLine.visible = true;
+    }
+
+    function hexNum(color) { return parseInt(color.slice(1), 16); }
+
+    function buildScene() {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setClearColor(0x000000, 0);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      stageEl.prepend(renderer.domElement);
+
+      scene = new THREE.Scene();
+      scene.fog = new THREE.Fog(0x0a0b10, 14, 30);
+      camera = new THREE.PerspectiveCamera(40, 1, 0.05, 60);
+      scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1a1a2a, 0.9));
+      var key = new THREE.DirectionalLight(0xffffff, 1.4);
+      key.position.set(1, 4, -2);
+      scene.add(key);
+      var pinLight = new THREE.PointLight(0xff3cac, 2.5, 5, 1.5);
+      pinLight.position.set(0, 1.2, HEAD_Y / 100 + 0.3);
+      scene.add(pinLight);
+
+      // レーン（木目のかわりに、ネオンの線を引いた暗い板）
+      var laneLen = PIT_Y / 100 + 0.6;
+      var lane = new THREE.Mesh(
+        new THREE.PlaneGeometry(LANE_HALF * 2 / 100, laneLen),
+        new THREE.MeshStandardMaterial({ color: 0x1b2333, roughness: 0.35, metalness: 0.1 })
+      );
+      lane.rotation.x = -Math.PI / 2;
+      lane.position.set(0, 0, laneLen / 2 - 0.3);
+      scene.add(lane);
+      var lineMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+      [-1, 1].forEach(function (side) {
+        var edge = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.004, laneLen), lineMat);
+        edge.position.set(side * LANE_HALF / 100, 0.002, laneLen / 2 - 0.3);
+        scene.add(edge);
+        var gutter = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.22, laneLen),
+          new THREE.MeshStandardMaterial({ color: 0x0b0e16, roughness: 0.8 })
+        );
+        gutter.rotation.x = -Math.PI / 2;
+        gutter.position.set(side * (LANE_HALF / 100 + 0.11), -0.04, laneLen / 2 - 0.3);
+        scene.add(gutter);
+      });
+      // 狙いの目印（スパット）とファウルライン
+      var foul = new THREE.Mesh(new THREE.BoxGeometry(LANE_HALF * 2 / 100, 0.004, 0.02), new THREE.MeshBasicMaterial({ color: 0xff007f }));
+      foul.position.set(0, 0.002, 0);
+      scene.add(foul);
+      var arrowMat = new THREE.MeshBasicMaterial({ color: 0xffe600 });
+      for (var i = -3; i <= 3; i++) {
+        var arrow = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.08, 3), arrowMat);
+        arrow.rotation.x = Math.PI / 2;
+        arrow.position.set(i * 0.125, 0.003, 4.6 + Math.abs(i) * 0.15);
+        scene.add(arrow);
+      }
+
+      // ピン（回転体）。白地に赤い帯
+      var profile = [[0, 0], [0.027, 0], [0.045, 0.05], [0.06, 0.13], [0.052, 0.2], [0.03, 0.27], [0.024, 0.3], [0.032, 0.34], [0.027, 0.37], [0.012, 0.38], [0, 0.381]];
+      var pinGeo = new THREE.LatheGeometry(profile.map(function (q) { return new THREE.Vector2(q[0], q[1]); }), 20);
+      var pinMat = new THREE.MeshStandardMaterial({ color: 0xf5f7ff, roughness: 0.25, emissive: 0x1a1a2a });
+      var bandMat = new THREE.MeshStandardMaterial({ color: 0xff007f, emissive: 0x660033 });
+      for (var k = 0; k < 10; k++) {
+        var group = new THREE.Group();
+        group.add(new THREE.Mesh(pinGeo, pinMat));
+        var band = new THREE.Mesh(new THREE.CylinderGeometry(0.0285, 0.0285, 0.018, 16), bandMat);
+        band.position.y = 0.275;
+        group.add(band);
+        scene.add(group);
+        pinMeshes.push(group);
+      }
+
+      ballMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(BALL_R / 100, 32, 24),
+        new THREE.MeshStandardMaterial({ color: 0x00f0ff, roughness: 0.15, metalness: 0.3, emissive: 0x003c44 })
+      );
+      scene.add(ballMesh);
+
+      var aimGeo = new THREE.BufferGeometry();
+      aimGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(AIM_POINTS * 3), 3));
+      aimLine = new THREE.Line(aimGeo, new THREE.LineDashedMaterial({ color: 0x00f0ff, dashSize: 0.25, gapSize: 0.15 }));
+      aimLine.visible = false;
+      aimLine.frustumCulled = false;
+      scene.add(aimLine);
+
+      new ResizeObserver(fitView).observe(stageEl);
+      fitView();
+      requestAnimationFrame(frame3D);
+    }
+
+    function fitView() {
+      if (!renderer) return;
+      var w = stageEl.clientWidth, h = stageEl.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      // 縦長の画面では画角を広げて、レーンの幅が収まるようにする
+      camera.fov = w / h < 0.8 ? 55 : 40;
+      camera.updateProjectionMatrix();
+    }
+
+    function frame3D() {
+      requestAnimationFrame(frame3D);
+      if (!config || !scene) return;
+      var now = Date.now();
+      var lv = laneView(now);  // 名前を view にしない（関数 view() を隠してしまう）
+      var color = unitInfo[view().u].color;
+      ballMesh.material.color.setHex(hexNum(color));
+      ballMesh.material.emissive.setHex(hexNum(color));
+      ballMesh.material.emissiveIntensity = 0.35;
+
+      // 球。再生していないときは、投げる位置の手前に置く
+      var bx = 0, bz = BALL_REST_Z;
+      var preview = null;
+      if (lv.ball) {
+        bx = toSceneX(lv.ball[0]);
+        bz = lv.ball[1] / 100;
+        var gutterDrop = Math.abs(lv.ball[0]) > LANE_HALF ? 0.05 : 0;
+        ballMesh.position.set(bx, BALL_R / 100 - gutterDrop, bz);
+        ballMesh.rotation.x = bz / (BALL_R / 100);
+        ballMesh.visible = lv.ball[1] < PIT_Y;
+      } else {
+        // 投げる前は、ファウルラインの手前に置く。指を置いたら、その真下（投げる位置）へ動かして見せる
+        var restX = swipe ? laneXAt(swipe.pts[0][0], swipe.w) : 0;
+        ballMesh.position.set(toSceneX(restX), BALL_R / 100, BALL_REST_Z);
+        ballMesh.rotation.x = 0;
+        // 投げる前の球は、今の番の人の色で置いておく（全員に見える）
+        ballMesh.visible = !result && !!currentTurn();
+        // なぞっている間は、このまま投げたときの球の道筋を線で見せる
+        if (swipe && canThrow(now)) preview = sanitizeThrow(swipeToThrow(swipe));
+      }
+      updateAimLine(preview, color);
+
+      // ピン。倒れたピンは、倒れた向きへ 0.25 秒かけて横倒しにする
+      pinMeshes.forEach(function (m) { m.visible = false; });
+      lv.pins.forEach(function (pin) {
+        var m = pinMeshes[pin.id - 1];
+        if (!m || pin.gone) return;
+        m.visible = true;
+        m.position.set(toSceneX(pin.x), 0, pin.y / 100);
+        m.rotation.set(0, 0, 0);
+        if (pin.down) {
+          var tilt = Math.min(1, (lv.el - pin.fallT) / 0.25) * (Math.PI / 2 - 0.12);
+          // 倒れる向きへ傾ける。画面の横は toSceneX で左右が反転するので、x 方向の回転の向きも反転する
+          m.rotation.set(pin.fdy * tilt, 0, pin.fdx * tilt);
+          m.position.y = 0.05;    // 横倒しのピンが床にめり込まないよう、胴の太さの分だけ上げる
+        }
+      });
+
+      // カメラは球を追って奥へ進み、ピンの手前で止まる
+      var target = lv.ball ? Math.min(HEAD_Y / 100 - 3.2, lv.ball[1] / 100 - 1.6) : -1.4;
+      camZ += (target - camZ) * 0.12;
+      camera.position.set(bx * 0.3, 0.75, camZ);
+      camera.lookAt(0, 0.05, camZ + 6);
+      renderer.render(scene, camera);
+    }
+
+    function load3D() {
+      setText(stageMsgEl, '3D を準備しています…');
+      import('three').then(function (three) {
+        THREE = three;
+        buildScene();
+        setText(stageMsgEl, '');
+      }).catch(function (err) {
+        console.error('[neon-bowling] 3D を読み込めませんでした', err);
+        setText(stageMsgEl, '3D表示を準備できませんでした（倒した本数と点数は表示されます）');
+      });
+    }
+
+    function applyObsMode(isObs) {
+      document.body.classList.toggle('transparent', isObs);
+    }
+
+    Hitsumabushi.init({
+      onCreateMatch: function () {
+        stageEl = document.getElementById('stage');
+        stageMsgEl = document.getElementById('stageMsg');
+        promptEl = document.getElementById('prompt');
+        timerFillEl = document.getElementById('timerFill');
+        timerTextEl = document.getElementById('timerText');
+        rosterEl = document.getElementById('roster');
+        bannerEl = document.getElementById('banner');
+        popEl = document.getElementById('pop');
+        hintEl = document.getElementById('hint');
+        scorecardEl = document.getElementById('scorecard');
+        rankingEl = document.getElementById('ranking');
+
+        stageEl.addEventListener('pointerdown', onPointerDown);
+        stageEl.addEventListener('pointermove', onPointerMove);
+        stageEl.addEventListener('pointerup', onPointerUp);
+        stageEl.addEventListener('pointercancel', function () { swipe = null; });
+        // スワイプで画面がスクロール・ズームしないようにする
+        stageEl.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+        stageEl.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+        document.addEventListener('pointerdown', unlockAudio);
+        var muteBtn = document.getElementById('muteBtn');
+        muteBtn.addEventListener('click', function () {
+          unlockAudio();
+          muted = !muted;
+          muteBtn.textContent = muted ? '🔇' : '🔊';
+        });
+        load3D();
+      },
+
+      onStartMatch: function (cfg) {
+        config = cfg;
+        myId = cfg.localPlayerId;
+        document.body.classList.toggle('spectating', Hitsumabushi.isSpectator());
+        applyObsMode(cfg.isObsMode);
+
+        teamMode = cfg.players.some(function (p) { return !!p.teamId; });
+        players = {};
+        units = [];
+        unitInfo = {};
+        var palette = ['#00f0ff', '#39ff14', '#ffe600', '#a855f7', '#ff8a00', '#3b82f6', '#f472b6', '#ffffff'];
+        cfg.players.forEach(function (p, i) {
+          var u = teamMode ? p.teamId : p.id;
+          players[p.id] = { name: p.name, unit: u, isCpu: !!p.isCpu, seat: i };
+          if (!unitInfo[u]) {
+            unitInfo[u] = { name: teamMode ? p.teamName : p.name, color: palette[units.length % palette.length], members: [] };
+            units.push(u);
+          }
+          unitInfo[u].members.push(p.id);
+        });
+        // 着席していない部屋の作成者は観戦者ではないが、投げる人でもない
+        isPlayer = myId !== null && !Hitsumabushi.isSpectator() && !!players[myId];
+
+        lanes = {};
+        units.forEach(function (u) { lanes[u] = newLane(); });
+        frameCount = FRAMES;
+        turnOrder = makeTurnOrder();
+        playAt = Date.now() + INTRO_MS;
+        rollDeadline = 0;
+        animEndAt = 0;
+        result = null;
+        resultAt = 0;
+        overSent = false;
+        anim = null;
+        animQueue = [];
+        lastView = null;
+        lastAnim = null;
+        lastPop = null;
+        swipe = null;
+        gmTurn = null;
+        rosterKey = null;
+        cardKey = null;
+        rankingKey = null;
+        camZ = -1.4;
+        publishState();
+        if (ticker) clearInterval(ticker);
+        ticker = setInterval(tick, 16);
+        render(Date.now());
+      },
+
+      onMatchState: function (state) {
+        if (!state) return;
+        if (typeof state.playWall === 'number') playAt = state.playWall;
+        // 途中から入ったら、それまでの投げ方を全部計算し直して点数をそろえる（再生はしない）
+        Object.keys(state.throws || {}).forEach(function (u) {
+          if (!lanes[u] || lanes[u].throws.length) return;
+          (state.throws[u] || []).forEach(function (p) { applyThrow(lanes[u], p ? sanitizeThrow(p) : null); });
+        });
+        if (state.result) result = state.result;
+        render(Date.now());
+      },
+
+      onGameData: function (payload, senderId) {
+        if (Hitsumabushi.phase === 'over' || !payload || !config) return;
+        var now = Date.now();
+        var fromGm = senderId === config.gameMasterId;
+        if (payload.type === 'THROW') {
+          // CPU の投球と、回線が切れた人の残りの投球（p: null）は進行役が id を付けて送る。
+          // 人は自分の投球だけを送れる。
+          var id = payload.id !== undefined ? payload.id : senderId;
+          if (payload.id !== undefined && !fromGm) return;
+          if (payload.id !== undefined && payload.p !== null && !(players[id] && players[id].isCpu)) return;
+          if (payload.p === null) { recordThrow(id, null, now); return; }
+          var p = sanitizeThrow(payload.p);
+          if (p) recordThrow(id, p, now);
+        } else if (payload.type === 'RESULT' && fromGm && !result && Array.isArray(payload.ranking)) {
+          applyResult({ ranking: payload.ranking, totals: payload.totals || {} }, now);
+          render(now);
+        }
+      },
+
+      onError: function (code, detail) {
+        console.error('[neon-bowling]', code, detail && detail.message);
+      }
+    });
+  </script>
+</body>
+</html>
