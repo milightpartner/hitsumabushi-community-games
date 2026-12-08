@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>ネオン・ピンボール</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      background-color: #0a0b10;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 8px;
+      transition: background-color 0.3s;
+    }
+
+    body.transparent { background-color: transparent !important; }
+    :root:has(body.transparent) { background-color: transparent !important; }
+
+    #app {
+      width: 100%;
+      max-width: 820px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .card {
+      background: rgba(22, 26, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      border-radius: 12px;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.15);
+    }
+
+    /* 上部HUD: タイトル・状況・残り時間 */
+    .hud {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 6px 4px 12px;
+      min-height: 52px;
+    }
+    .hud-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .hud-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .hud-title { color: #00f0ff; font-weight: bold; font-size: 0.75rem; letter-spacing: 1px; white-space: nowrap; }
+    .prompt {
+      flex: 1;
+      min-width: 0;
+      font-weight: bold;
+      font-size: 1rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .timer { display: flex; align-items: center; gap: 8px; }
+    .timer-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+    .timer-fill { height: 100%; width: 0; background: #39ff14; }
+    .timer-fill.low { background: #ff3b5c; }
+    .timer-text { font-size: 0.75rem; color: #94a3b8; min-width: 4.5em; text-align: right; white-space: nowrap; }
+    .spectator-badge {
+      display: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 230, 0, 0.12);
+      border: 1px solid #ffe600;
+      color: #ffe600;
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+    body.spectating .spectator-badge { display: inline-block; }
+    .mute-btn {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 240, 255, 0.4);
+      background: rgba(0, 240, 255, 0.08);
+      color: #fff;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+
+    /* 参加者（🎱 は今打っている人） */
+    .roster { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip {
+      flex: 1 1 22%;
+      min-width: 0;
+      min-height: 32px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(22, 26, 42, 0.85);
+      font-size: 0.8rem;
+    }
+    .chip .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .chip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip .state { font-size: 0.75rem; color: #94a3b8; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .chip .total { font-weight: bold; color: #fff; }
+    .chip.watching { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0, 240, 255, 0.4); }
+    .chip.winner { border-color: #ffe600; background: rgba(255, 230, 0, 0.12); }
+    .chip.winner .state { color: #ffe600; font-weight: bold; }
+
+    /* 台 */
+    /* 上の案内（誰の番か・パワー）の帯の分だけ空けて、台が案内に重ならないようにする */
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      padding-top: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      touch-action: none;
+    }
+    #board, #plunger { display: block; flex-shrink: 0; }
+    body.aiming .stage { cursor: pointer; }
+    .banner {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 94%;
+      padding: 4px 14px;
+      border-radius: 999px;
+      background: rgba(10, 11, 16, 0.8);
+      border: 1px solid rgba(0, 240, 255, 0.5);
+      font-weight: bold;
+      font-size: 0.95rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .banner:empty { display: none; }
+    .pop {
+      position: absolute;
+      top: 32%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 4px 18px;
+      border-radius: 12px;
+      background: rgba(10, 11, 16, 0.6);
+      font-size: clamp(1.8rem, 9vmin, 3.6rem);
+      font-weight: bold;
+      letter-spacing: 2px;
+      color: #ffe600;
+      text-shadow: 0 0 24px rgba(255, 230, 0, 0.8), 0 0 4px #0a0b10;
+      white-space: nowrap;
+      text-align: center;
+      pointer-events: none;
+      animation: pop-in 0.3s ease-out;
+    }
+    .pop:empty { display: none; }
+    .pop .sub { display: block; font-size: 0.4em; letter-spacing: 1px; color: #fff; text-shadow: none; }
+    .pop.jackpot { color: #ff007f; text-shadow: 0 0 24px rgba(255, 0, 127, 0.9), 0 0 4px #0a0b10; }
+    @keyframes pop-in {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+      100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    }
+    /* 打つ人の案内は上に出す（下はポケットの点数に重なる。自分の番には上の名前の表示は出ない） */
+    .hint {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 94%;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(10, 11, 16, 0.75);
+      color: #e2e8f0;
+      font-size: 0.8rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .hint:empty { display: none; }
+
+    /* スコア表（今打っている人） */
+    .scorecard { flex-shrink: 0; display: flex; align-items: stretch; gap: 4px; padding: 4px; }
+    .ball {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 3px 4px;
+      border-radius: 8px;
+      background: rgba(10, 11, 16, 0.5);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      font-variant-numeric: tabular-nums;
+    }
+    .ball.current { border-color: #ffe600; }
+    .ball .label { font-size: 0.65rem; color: #94a3b8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ball .score { font-size: 1rem; font-weight: bold; min-height: 1.2em; }
+    .ball.total { flex: 0 0 28%; }
+    .ball.total .score { font-size: 1.2rem; color: #ffe600; }
+
+    /* 最終結果 */
+    .ranking { flex-shrink: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+    .ranking.hidden { display: none; }
+    .rank-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; min-width: 0; }
+    .rank-row .pos { width: 2.4em; color: #94a3b8; font-weight: bold; flex-shrink: 0; }
+    .rank-row .name { flex: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rank-row .detail { color: #94a3b8; font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .rank-row.first .pos, .rank-row.first .detail { color: #ffe600; }
+
+    @media (max-width: 640px), (max-height: 560px) {
+      .hud-title { display: none; }
+      .prompt { font-size: 0.9rem; }
+      .chip { flex-basis: 40%; padding: 3px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="hud card">
+      <div class="hud-main">
+        <div class="hud-row">
+          <span class="hud-title">NEON PINBALL</span>
+          <span class="prompt" id="prompt">接続中...</span>
+          <span class="spectator-badge">👀 観戦中</span>
+        </div>
+        <div class="timer">
+          <div class="timer-bar"><div class="timer-fill" id="timerFill"></div></div>
+          <span class="timer-text" id="timerText"></span>
+        </div>
+      </div>
+      <button class="mute-btn" id="muteBtn" aria-label="音のオン・オフ">🔊</button>
+    </div>
+
+    <div class="roster" id="roster"></div>
+
+    <div class="stage card" id="stage">
+      <canvas id="board" width="0" height="0"></canvas>
+      <canvas id="plunger" width="0" height="0"></canvas>
+      <div class="banner" id="banner"></div>
+      <div class="pop" id="pop"></div>
+      <div class="hint" id="hint"></div>
+    </div>
+
+    <div class="scorecard card" id="scorecard"></div>
+
+    <div class="ranking card hidden" id="ranking"></div>
+  </div>
+
+  <script src="https://milightpartner.jp/sdk/0.28.0/hitsumabushi-sdk.js"></script>
+  <script>
+    // ---------- ルール ----------
+    var BALLS = 3;              // 1人が打つ球の数
+    var INTRO_MS = 2000;        // 試合開始から最初の人が打てるようになるまで
+    var ROLL_MS = 12000;        // 1球の持ち時間。過ぎたら、中くらいの強さで自動で打つ
+    var RESULT_PAUSE_MS = 1600; // 1球の結果を見せてから次の人まで
+    var RESULT_MS = 3000;       // 全員が打ち終わり、最後の球を見終えてから結果を報告するまで
+    var CHARGE_MS = 1200;       // 長押しで発射レバーを引き切るまでの時間
+    var AUTO_POWER = 60;
+
+    // 点数
+    var BUMPER_POINTS = 100;    // 丸いバンパーに当たる
+    var KICKER_POINTS = 50;     // 端のバー（キッカー）に当たる
+    // 下のポケット（左から）。真ん中が小さく、外側ほど大きい
+    var SLOT_POINTS = [1000, 500, 300, 150, 50, 150, 300, 500, 1000];
+
+    // ---------- 台 ----------
+    // 真横から見た2Dの台（論理座標は幅 W・高さ H。y は下向き）。
+    // 物理演算は四則演算と平方根だけで書き、台の形は数値で持つ（三角関数は使わない）。
+    // ブラウザによって結果が変わらないので、打ち出しの強さだけを送れば、全員が同じ球の動きを再生できる。
+    var W = 600;
+    var H = 1000;
+    var BALL_R = 11;
+    var GRAVITY = 1500;         // px/s²
+    var LANE_X = 545;           // 発射通路の左の壁
+    var START = [567.5, 968];   // 球を置く位置（発射通路の下）
+    var LAUNCH_MIN = 1550;      // 強さ 0 の打ち出しの速さ（px/s）。いちばん弱くても上の丸い壁まで届き、バンパーのある上へ入る
+    var LAUNCH_SPAN = 450;      // 強さ 100 で足される速さ
+    var BUMPER_R = 22;
+    var BUMPER_SPEED = 760;     // バンパーにはじかれた速さ
+    var KICKER_SPEED = 650;     // キッカーにはじかれた速さ
+    var HIT_COOLDOWN = 0.08;    // 同じ物に続けて当たっても、この間は点を足さない（秒）
+    var LAUNCH_JITTER = 0.015;  // 1球ごとに打ち出しの速さをぶらす割合（±）
+    var LAUNCH_VX_JITTER = 15;  // 1球ごとに打ち出しの横の速さをぶらす幅（±px/s）
+    var BUMPER_SPIN = 120;      // バンパーにはじかれるたびに、横向きにぶらす速さの幅（±px/s）
+    var PEG_R = 5;
+    // プリンコの散らばり方。この3つで、外側のポケットに入る割合が決まる。
+    // いまの値で、強さ0〜100を4通りの台で打つと、左のポケットから 1・6・22・53・28・56・24・8・6 球（計204）。
+    var PYRAMID_VX_MAX = 220;   // ピラミッドの中での横の速さの上限（px/s）
+    var PYRAMID_DAMP = 0.99;    // ピラミッドの中で、1ステップごとに横の速さに掛ける値
+    var PEG_E = 0.45;           // 釘にはじかれる強さ（反発係数）
+    var SLOT_TOP = 955;         // ポケットの仕切りの上端
+    var SIM_DT = 1 / 240;
+    var SNAP_EVERY = 4;         // 再生用の記録は 1/60 秒ごと
+    var MAX_SIM_S = 25;
+
+    // 上の半円（中心 (300, 300)、半径 290）。点は前もって計算した値
+    var ARC = [[10, 300], [12.5, 262.1], [19.9, 224.9], [32.1, 189], [48.9, 155], [69.9, 123.5], [94.9, 94.9], [123.5, 69.9], [155, 48.9], [189, 32.1], [224.9, 19.9], [262.1, 12.5], [300, 10], [337.9, 12.5], [375.1, 19.9], [411, 32.1], [445, 48.9], [476.5, 69.9], [505.1, 94.9], [530.1, 123.5], [551.1, 155], [567.9, 189], [580.1, 224.9], [587.5, 262.1], [590, 300]];
+
+    // 線分 [x1, y1, x2, y2, 種類]。種類: wall（壁）/ kick（はじくバー）/ gate（下へ動く球だけに当たる）
+    var SEGMENTS = (function () {
+      var s = [];
+      for (var i = 1; i < ARC.length; i++) s.push([ARC[i - 1][0], ARC[i - 1][1], ARC[i][0], ARC[i][1], 'wall']);
+      s.push([10, 300, 10, 600, 'wall']);                 // 左の壁
+      s.push([590, 300, 590, 1000, 'wall']);              // 右の外壁
+      s.push([LANE_X, 380, LANE_X, 1000, 'wall']);        // 発射通路の壁
+      s.push([LANE_X, 380, 590, 345, 'gate']);            // 通路に戻らないための斜めの板（打ち出した球だけ上へ通す）
+      s.push([16, 470, 92, 560, 'kick']);                 // 左のキッカー
+      s.push([539, 470, 463, 560, 'kick']);               // 右のキッカー
+      // じょうご。出口は球がちょうど通れる幅の短い筒にして、球を真上からピラミッドの頂点へ落とす
+      // （斜面の勢いのまま横へ飛び出すと、釘を通らずに両端のポケットへ落ちてしまう）
+      s.push([10, 600, 257, 705, 'wall']);                // じょうご（左）
+      s.push([LANE_X, 600, 298, 705, 'wall']);            // じょうご（右）
+      s.push([257, 705, 257, 725, 'wall']);               // 出口の筒（左）
+      s.push([298, 705, 298, 725, 'wall']);               // 出口の筒（右）
+      s.push([10, 600, 10, 1000, 'wall']);                // 左の壁（下）
+      s.push([10, 1000, LANE_X, 1000, 'wall']);           // 床
+      s.push([LANE_X, 1000, 590, 1000, 'wall']);          // 発射通路の底（球が通路に戻っても台の外へ抜けないように）
+      for (var k = 1; k < SLOT_POINTS.length; k++) {
+        var x = 277.5 + (k - 4.5) * 56;
+        s.push([x, SLOT_TOP, x, 1000, 'wall']);           // ポケットの仕切り
+      }
+      return s;
+    })();
+
+    // プリンコの釘。上から8段のピラミッド
+    var PEGS = (function () {
+      var p = [];
+      for (var r = 0; r < 8; r++) {
+        for (var i = 0; i <= r; i++) p.push([277.5 + (i - r / 2) * 56, 750 + r * 26]);
+      }
+      return p;
+    })();
+
+    function slotOf(x) {
+      var k = Math.floor((x - (277.5 - 4.5 * 56)) / 56);
+      return Math.max(0, Math.min(SLOT_POINTS.length - 1, k));
+    }
+    function slotCenter(k) { return 277.5 + (k - 4) * 56; }
+
+    // ---------- 乱数（バンパーの配置。全員が同じになるよう、連戦IDと試合番号から作る） ----------
+    function makeRng(text) {
+      var h = 2166136261;
+      for (var i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return function () {
+        h = (h + 0x6D2B79F5) | 0;
+        var t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // バンパーを、上の半円の中の上寄りに、互いに離して置く（座標は整数に丸める）。
+    // 球が台に飛び込んですぐの上のほうで、何度もぶつかるようにする。間は球が通れる幅を空ける
+    // バンパーの配置。左右対称の台形に並べ、どの試合も同じにする（毎回の変化は1球ごとの乱数が受け持つ）。
+    // てっぺんの1個は、丸い壁沿いを滑る球がかすって群れへ落ちるよう、壁の近く（中心から半径255）に置く。
+    // その下の3列（4・5・6個）は互い違いに、球がぎりぎり通れる間隔（横70・縦60）で並べ、
+    // はじかれた球が続けて当たるようにする。いちばん下の列は、弱く打って台の右側を落ちる球も拾う幅にする。
+    // 台の中ほど（端のバーのあたり）にも 3・4・2 個を散らし、落ちていく球をさらにはじく。
+    // ここを詰めすぎる（30個）と、壁際のバンパーが球を壁の外へ押し出し、1球が25秒を超えることがあった。
+    // 壁との間は、球（直径22）が余裕をもって通れる幅（40px 以上）を空ける。ぎりぎりだと、はさまった球を
+    // バンパーが壁の向こうへ押し出してしまう
+    // 丸い壁沿いの右上には置かない。壁沿いを上ってくる球が右下へはじき返され、群れに届かなくなるため。
+    var BUMPERS = (function () {
+      var rows = [
+        [45, [300]], [105, [195, 265, 335, 405]], [165, [160, 230, 300, 370, 440]], [225, [125, 195, 265, 335, 405, 475]],
+        [320, [160, 300, 440]], [410, [120, 230, 370, 480]], [500, [195, 405]]
+      ];
+      var list = [];
+      rows.forEach(function (r) { r[1].forEach(function (x) { list.push([x, r[0]]); }); });
+      return list;
+    })();
+
+    // ---------- 物理演算 ----------
+    function speedOf(b) { return Math.sqrt(b.vx * b.vx + b.vy * b.vy); }
+
+    // 球と線分の当たり。当たっていれば、線分から球へ向かう単位ベクトルと重なりを返す
+    function segHit(ball, s) {
+      var ax = s[0], ay = s[1], bx = s[2], by = s[3];
+      var ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
+      var t = ((ball.x - ax) * ex + (ball.y - ay) * ey) / len2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      var px = ax + ex * t, py = ay + ey * t;
+      var dx = ball.x - px, dy = ball.y - py, d2 = dx * dx + dy * dy;
+      if (d2 >= BALL_R * BALL_R) return null;
+      var d = Math.sqrt(d2);
+      if (d === 0) return null;
+      return { nx: dx / d, ny: dy / d, depth: BALL_R - d, px: px, py: py };
+    }
+
+    function bounce(ball, nx, ny, e, minOut) {
+      var vn = ball.vx * nx + ball.vy * ny;
+      if (vn >= 0 && !minOut) return;
+      var tx = ball.vx - vn * nx, ty = ball.vy - vn * ny;
+      var out = vn < 0 ? -vn * e : vn;
+      if (minOut && out < minOut) out = minOut;
+      ball.vx = tx * 0.98 + nx * out;
+      ball.vy = ty * 0.98 + ny * out;
+    }
+
+    /**
+     * 1球を計算する。bumpers はこの試合のバンパーの位置、power は打ち出しの強さ（0〜100 の整数）、
+     * seedText はこの1球の乱数の種（shotSeed）。返り値: { score, slot, events, snaps, duration }
+     *
+     * 1球ごとに乱数で、打ち出しの速さと向き、バンパーにはじかれる向きを少しずつぶらす。
+     * 強さだけで結果が決まると、全員が同じ強さ（たとえば最大）で打って同じ結果になってしまうため。
+     * 種は全員が同じものを計算するので、どの画面でも同じ球の動きになる。
+     */
+    function simulateBall(bumpers, power, seedText) {
+      var rng = makeRng(seedText);
+      var speed = (LAUNCH_MIN + LAUNCH_SPAN * power / 100) * (1 + (rng() - 0.5) * 2 * LAUNCH_JITTER);
+      var ball = { x: START[0], y: START[1], vx: (rng() - 0.5) * 2 * LAUNCH_VX_JITTER, vy: -speed };
+      // 打ち出した球が通路を上りきって台に出るまでは、通路の上の斜めの板を通す。台に出たあとは板を壁として扱う
+      // （上向きの球を通すままにすると、台ではじかれて上向きに通路の角をかすめた球が通路に入り込んでしまう）
+      var launched = false;
+      var cool = {};
+      var events = [];            // { t, kind: 'bumper'|'kicker'|'slot', i, x, y, pts }
+      var snaps = [];
+      var score = 0, slot = -1, t = 0, still = 0;
+      for (var step = 0; ; step++) {
+        ball.vy += GRAVITY * SIM_DT;
+        ball.x += ball.vx * SIM_DT;
+        ball.y += ball.vy * SIM_DT;
+
+        if (!launched && ball.y < 330) launched = true;
+
+        // 壁・キッカー・板
+        for (var i = 0; i < SEGMENTS.length; i++) {
+          var s = SEGMENTS[i];
+          if (s[4] === 'gate' && !launched && ball.vy <= 0) continue;
+          var h = segHit(ball, s);
+          if (!h) continue;
+          ball.x += h.nx * h.depth;
+          ball.y += h.ny * h.depth;
+          if (s[4] === 'kick') {
+            bounce(ball, h.nx, h.ny, 0.6, KICKER_SPEED);
+            var keyK = 'k' + i;
+            if (!(cool[keyK] > t)) {
+              cool[keyK] = t + HIT_COOLDOWN;
+              score += KICKER_POINTS;
+              events.push({ t: t, kind: 'kicker', i: i, x: ball.x, y: ball.y, pts: KICKER_POINTS });
+            }
+          } else {
+            bounce(ball, h.nx, h.ny, ball.y > SLOT_TOP ? 0.3 : 0.55, 0);
+          }
+        }
+
+        // バンパー
+        for (var j = 0; j < bumpers.length; j++) {
+          var bx = ball.x - bumpers[j][0], by = ball.y - bumpers[j][1], rr = BALL_R + BUMPER_R;
+          var d2 = bx * bx + by * by;
+          if (d2 >= rr * rr) continue;
+          var d = Math.sqrt(d2);
+          if (d === 0) continue;
+          var nx = bx / d, ny = by / d;
+          ball.x = bumpers[j][0] + nx * rr;
+          ball.y = bumpers[j][1] + ny * rr;
+          bounce(ball, nx, ny, 0.6, BUMPER_SPEED);
+          // はじく向きを、当たるたびに少しずらす（群れの中での跳ね方が毎回変わる）
+          var spin = (rng() - 0.5) * 2 * BUMPER_SPIN;
+          ball.vx += -ny * spin;
+          ball.vy += nx * spin;
+          var keyB = 'b' + j;
+          if (!(cool[keyB] > t)) {
+            cool[keyB] = t + HIT_COOLDOWN;
+            score += BUMPER_POINTS;
+            events.push({ t: t, kind: 'bumper', i: j, x: ball.x, y: ball.y, pts: BUMPER_POINTS });
+          }
+        }
+
+        // 釘
+        for (var k = 0; k < PEGS.length; k++) {
+          var gx = ball.x - PEGS[k][0], gy = ball.y - PEGS[k][1], gr = BALL_R + PEG_R;
+          var g2 = gx * gx + gy * gy;
+          if (g2 >= gr * gr) continue;
+          var gd = Math.sqrt(g2);
+          if (gd === 0) continue;
+          var gnx = gx / gd, gny = gy / gd;
+          ball.x = PEGS[k][0] + gnx * gr;
+          ball.y = PEGS[k][1] + gny * gr;
+          bounce(ball, gnx, gny, PEG_E, 0);
+          // 釘の真上に乗って止まらないよう、ほぼ真上に乗ったら、釘の中心からずれている側へ転がり落とす
+          // （ちょうど真上なら、向きは釘ごとに決める）
+          if (gny < -0.9 && Math.abs(ball.vx) < 40) ball.vx = (gx > 0 ? 1 : gx < 0 ? -1 : (k % 2 === 0 ? 1 : -1)) * 90;
+        }
+
+        // ピラミッドの中では横への勢いを抑える。釘の左右の端の列は、1段ごとに斜め約45°で並ぶので、
+        // 横へ速く動く球は縁に沿って釘に当たらずに外へ抜けてしまう。横を遅くして、1段ごとに下の釘に当てる
+        if (ball.y > 730 && ball.y < SLOT_TOP) {
+          ball.vx *= PYRAMID_DAMP;
+          if (ball.vx > PYRAMID_VX_MAX) ball.vx = PYRAMID_VX_MAX;
+          if (ball.vx < -PYRAMID_VX_MAX) ball.vx = -PYRAMID_VX_MAX;
+        }
+
+        // 止まってしまったら（壁のくぼみなど）、少し押して転がす
+        if (speedOf(ball) < 8 && ball.y < SLOT_TOP) {
+          still++;
+          if (still > 120) { ball.vx += (step % 2 === 0 ? 1 : -1) * 80; ball.vy -= 40; still = 0; }
+        } else {
+          still = 0;
+        }
+
+        if (step % SNAP_EVERY === 0) snaps.push([ball.x, ball.y]);
+        t += SIM_DT;
+
+        // ポケットに入って落ち着いたら終わり
+        if (ball.y > SLOT_TOP + 10 && ball.x < LANE_X && (speedOf(ball) < 40 || ball.y > 1000 - BALL_R - 1)) {
+          slot = slotOf(ball.x);
+          break;
+        }
+        if (t > MAX_SIM_S) break;
+      }
+      snaps.push([ball.x, ball.y]);
+      if (slot >= 0) {
+        score += SLOT_POINTS[slot];
+        events.push({ t: t, kind: 'slot', i: slot, x: slotCenter(slot), y: 985, pts: SLOT_POINTS[slot] });
+      }
+      return { score: score, slot: slot, events: events, snaps: snaps, duration: t };
+    }
+
+    function clampPower(v) {
+      v = Math.round(Number(v));
+      if (!isFinite(v)) return null;
+      return Math.max(0, Math.min(100, v));
+    }
+
+    // ---------- 試合の状態 ----------
+    var config = null;
+    var myId = null;
+    var isPlayer = false;
+    var teamMode = false;
+    var players = {};           // id -> { name, unit, isCpu, seat }
+    var units = [];
+    var unitInfo = {};          // unit -> { name, color, members }
+    var bumpers = [];
+    var lanes = {};             // id -> { throws: [power|null], results: [{ score, slot }] }
+    var turnOrder = [];         // 打つ順番（プレイヤーの並び）
+    var playAt = 0;
+    var rollDeadline = 0;
+    var animEndAt = 0;
+    var result = null;          // { ranking, totals }
+    var resultAt = 0;
+    var overSent = false;
+    var anim = null;            // 再生中の球 { id, res, startAt }
+    var animQueue = [];
+    var lastAnim = null;
+    var lastView = null;
+    var lastPop = null;         // { text, sub, cls, until }
+    var gmTurn = null;
+    var charge = null;          // 発射レバーを引いている間 { mode: 'drag', startY, power } か { mode: 'key', at }
+    var ticker = null;
+
+    function unitOf(id) { return players[id] ? players[id].unit : null; }
+    function nameOf(id) {
+      if (id === myId) return 'あなた';
+      return players[id] ? players[id].name : id;
+    }
+    function unitName(u) { return teamMode ? unitInfo[u].name : nameOf(u); }
+    function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+    // 打つ順番。席の順（チーム戦はチームを交互に）。連戦では先頭を1人ずつずらす
+    function makeTurnOrder() {
+      var ids = [];
+      if (teamMode) {
+        var longest = 0;
+        units.forEach(function (u) { longest = Math.max(longest, unitInfo[u].members.length); });
+        for (var r = 0; r < longest; r++) {
+          units.forEach(function (u) { if (unitInfo[u].members[r]) ids.push(unitInfo[u].members[r]); });
+        }
+      } else {
+        ids = config.players.map(function (p) { return p.id; });
+      }
+      var shift = (config.matchNumber - 1) % ids.length;
+      return ids.slice(shift).concat(ids.slice(0, shift));
+    }
+
+    // 今打つ人。全員の1球目 → 全員の2球目 → 全員の3球目の順。打ち終わっていれば null
+    function currentBowler() {
+      for (var b = 0; b < BALLS; b++) {
+        for (var i = 0; i < turnOrder.length; i++) {
+          if (lanes[turnOrder[i]].throws.length <= b) return turnOrder[i];
+        }
+      }
+      return null;
+    }
+
+    function laneTotal(results) { return results.reduce(function (s, r) { return s + r.score; }, 0); }
+
+    // 1球ごとの乱数の種。連戦ID・試合番号・打つ人・何球目か で決まり、全員が同じものを計算する
+    function shotSeed(id, ball) { return String(config.seriesId) + ':' + config.matchNumber + ':' + id + ':' + ball; }
+
+    function applyThrow(id, power) {
+      var seed = shotSeed(id, lanes[id].throws.length);
+      var res = power === null ? { score: 0, slot: -1, events: [], snaps: [], duration: 0 } : simulateBall(bumpers, power, seed);
+      lanes[id].throws.push(power);
+      lanes[id].results.push({ score: res.score, slot: res.slot });
+      res.ball = lanes[id].results.length - 1;
+      return res;
+    }
+
+    function idle() { return !anim && !animQueue.length; }
+    function readyAt() { return Math.max(playAt, animEndAt + RESULT_PAUSE_MS); }
+
+    // 打ち出しを記録する。自分・届いたもの・CPU（進行役が決める）のどれもここを通る。今の番の人のものだけを受け付ける
+    function recordThrow(id, power, now) {
+      if (result || id !== currentBowler()) return null;
+      var res = applyThrow(id, power);
+      queueAnim(id, res, now);
+      if (Hitsumabushi.isGameMaster()) {
+        publishState();
+        if (currentBowler() === null) finalize(now);
+      }
+      render(now);
+      return res;
+    }
+
+    function publishState() {
+      if (!Hitsumabushi.isGameMaster()) return;
+      var throws = {};
+      Object.keys(lanes).forEach(function (id) { throws[id] = lanes[id].throws; });
+      Hitsumabushi.setMatchState({ playWall: playAt, throws: throws, result: result });
+    }
+
+    // 進行役だけが順位を決めて配る。合計点、1球の最高点、打つ順番が先の順
+    function finalize(now) {
+      if (result) return;
+      var totals = {}, best = {}, first = {};
+      units.forEach(function (u) {
+        totals[u] = 0; best[u] = 0; first[u] = Infinity;
+        unitInfo[u].members.forEach(function (id) {
+          totals[u] += laneTotal(lanes[id].results);
+          lanes[id].results.forEach(function (r) { best[u] = Math.max(best[u], r.score); });
+          first[u] = Math.min(first[u], turnOrder.indexOf(id));
+        });
+      });
+      var ranking = units.slice().sort(function (a, b) {
+        return totals[b] - totals[a] || best[b] - best[a] || first[a] - first[b];
+      });
+      Hitsumabushi.sendGameData({ type: 'RESULT', ranking: ranking, totals: totals });
+      result = { ranking: ranking, totals: totals };
+      resultAt = now;
+      publishState();
+    }
+
+    // ---------- 自分の打ち出し ----------
+    function canThrow(now) {
+      return isPlayer && !result && Hitsumabushi.phase !== 'over' && currentBowler() === myId && idle() && now >= readyAt();
+    }
+
+    // 今引いている強さ。ドラッグは引いた長さ、キーボード（スペースの長押し）は押している時間で決まる
+    function chargePower(now) {
+      if (charge === null) return 0;
+      if (charge.mode === 'key') return clampPower(((now - charge.at) / CHARGE_MS) * 100);
+      return charge.power;
+    }
+
+    function throwBall(power, now) {
+      if (!canThrow(now)) return;
+      power = clampPower(power);
+      if (power === null) return;
+      rollDeadline = 0;
+      charge = null;
+      Hitsumabushi.sendGameData({ type: 'THROW', p: power });
+      beep(180 + power * 4, 160, 'triangle');
+      recordThrow(myId, power, now);
+    }
+
+    // 下へドラッグ（スワイプ）して発射レバーを引き、離すと打つ。ステージのどこから引いてもよい。
+    // 拡大パネルのゲージの長さだけ引くと強さ 100。引かずに離したら打たない
+    function pullRange() {
+      if (scale) return GAUGE_H * scale;
+      var r = stageEl.getBoundingClientRect();
+      return Math.max(100, r.height * 0.5);
+    }
+    function onPointerDown(e) {
+      unlockAudio();
+      if (!canThrow(Date.now())) return;
+      e.preventDefault();
+      charge = { mode: 'drag', startY: e.clientY, power: 0 };
+      try { stageEl.setPointerCapture(e.pointerId); } catch (err) { /* マウス以外で捕捉できない環境では捕捉なしで続ける */ }
+      render(Date.now());
+    }
+    function onPointerMove(e) {
+      if (!charge || charge.mode !== 'drag') return;
+      var p = clampPower(((e.clientY - charge.startY) / pullRange()) * 100);
+      if (p !== null && p !== charge.power) {
+        if (Math.floor(p / 10) !== Math.floor(charge.power / 10)) beep(300 + p * 5, 25, 'triangle', 0.03);
+        charge.power = p;
+        render(Date.now());
+      }
+    }
+    function onPointerUp() {
+      if (charge === null || charge.mode !== 'drag') return;
+      var now = Date.now();
+      if (charge.power < 1) { charge = null; return; }
+      throwBall(chargePower(now), now);
+    }
+    function onKeyDown(e) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (charge === null && canThrow(Date.now()) && !e.repeat) charge = { mode: 'key', at: Date.now() };
+    }
+    function onKeyUp(e) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      if (charge === null || charge.mode !== 'key') return;
+      var now = Date.now();
+      throwBall(chargePower(now), now);
+    }
+
+    // ---------- 進行役の手番の管理（CPU と、回線が切れた人） ----------
+    var GRACE_MS = 3000;
+    function gmStep(now) {
+      var id = currentBowler();
+      if (!id || !idle() || now < readyAt()) { gmTurn = null; return; }
+      var key = id + ':' + lanes[id].throws.length;
+      if (!gmTurn || gmTurn.key !== key) gmTurn = { key: key, at: now, think: 900 + Math.random() * 1200 };
+      if (players[id].isCpu) {
+        if (now < gmTurn.at + gmTurn.think) return;
+        var power = clampPower(Math.random() * 100);
+        Hitsumabushi.sendGameData({ type: 'THROW', id: id, p: power });
+        recordThrow(id, power, now);
+      } else if (id !== myId && now >= gmTurn.at + ROLL_MS + GRACE_MS) {
+        // 持ち時間を過ぎても打ってこない人（回線が切れた人）は、打たなかった1球（0点）として進める
+        Hitsumabushi.sendGameData({ type: 'THROW', id: id, p: null });
+        recordThrow(id, null, now);
+      }
+    }
+
+    // ---------- 進行 ----------
+    function tick() {
+      if (!config) return;
+      if (Hitsumabushi.phase === 'over') return;
+      var now = Date.now();
+
+      if (anim) {
+        // 再生中の点の音（バンパー・キッカー）
+        var el = (now - anim.startAt) / 1000;
+        while (anim.nextEv < anim.res.events.length && anim.res.events[anim.nextEv].t <= el) {
+          var ev = anim.res.events[anim.nextEv++];
+          if (ev.kind === 'bumper') beep(880, 70, 'square', 0.05);
+          else if (ev.kind === 'kicker') beep(620, 60, 'square', 0.05);
+        }
+        if (now >= anim.startAt + anim.res.duration * 1000) {
+          showPop(anim.res, now);
+          lastAnim = anim;
+          anim = animQueue.length ? startAnim(animQueue.shift(), now) : null;
+          if (!anim) animEndAt = now;
+        }
+      }
+
+      if (!result) {
+        if (canThrow(now)) {
+          if (!rollDeadline) rollDeadline = now + ROLL_MS;
+          if (now >= rollDeadline) throwBall(charge !== null ? chargePower(now) : AUTO_POWER, now);
+        } else if (currentBowler() !== myId) {
+          rollDeadline = 0;
+          charge = null;
+        }
+        if (Hitsumabushi.isGameMaster()) gmStep(now);
+      }
+      if (result && Hitsumabushi.isGameMaster() && !overSent && idle() && now >= Math.max(resultAt, animEndAt) + RESULT_MS) {
+        overSent = true;
+        if (teamMode) Hitsumabushi.sendGameOver({ winnerTeamId: result.ranking[0], rankings: result.ranking });
+        else Hitsumabushi.sendGameOver({ winnerPlayerId: result.ranking[0], rankings: result.ranking });
+        return;
+      }
+      render(now);
+    }
+
+    // ---------- 再生 ----------
+    function queueAnim(id, res, now) {
+      lastView = id;
+      if (anim) animQueue.push({ id: id, res: res });
+      else anim = startAnim({ id: id, res: res }, now);
+    }
+    function startAnim(item, now) { return { id: item.id, res: item.res, startAt: now, nextEv: 0 }; }
+
+    function showPop(res, now) {
+      var jackpot = res.slot >= 0 && SLOT_POINTS[res.slot] === SLOT_POINTS[0];
+      var sub = res.slot >= 0 ? 'ポケット ' + fmt(SLOT_POINTS[res.slot]) : '';
+      lastPop = { text: (jackpot ? 'JACKPOT! ' : '') + fmt(res.score) + '点', sub: sub, cls: jackpot ? 'jackpot' : '', until: now + RESULT_PAUSE_MS };
+      if (jackpot) { beep(988, 220, 'triangle', 0.08); beep(1319, 400, 'triangle', 0.08); }
+      else beep(523 + Math.min(600, res.score / 10), 260, 'triangle', 0.07);
+    }
+
+    // 映す人: 再生中と、結果を見せている間はその球の人。そうでなければ今の番の人
+    function viewId(now) {
+      if (anim) return anim.id;
+      if (lastView && now < animEndAt + RESULT_PAUSE_MS) return lastView;
+      return currentBowler() || lastView || turnOrder[0];
+    }
+
+    // 球の結果は計算した時点で分かるが、再生が終わるまで点数に出さない（結果を先に見せない）
+    function pendingBalls(id) {
+      return (anim && anim.id === id ? 1 : 0) + animQueue.filter(function (a) { return a.id === id; }).length;
+    }
+    function shownResults(id) {
+      var r = lanes[id].results;
+      return r.slice(0, r.length - pendingBalls(id));
+    }
+    function shownTotal(u) {
+      return unitInfo[u].members.reduce(function (s, id) { return s + laneTotal(shownResults(id)); }, 0);
+    }
+    function resultShown() { return !!result && idle(); }
+
+    // ---------- 音 ----------
+    var audio = null;
+    var muted = false;
+    function unlockAudio() {
+      if (audio) return;
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audio = new Ctx();
+      if (audio.state === 'suspended') audio.resume();
+    }
+    function beep(freq, ms, type, gain) {
+      if (!audio || muted) return;
+      var osc = audio.createOscillator();
+      var g = audio.createGain();
+      osc.type = type || 'square';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(gain || 0.06, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + ms / 1000);
+      osc.connect(g);
+      g.connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + ms / 1000);
+    }
+
+    // ---------- 表示 ----------
+    var panelEl, pctx;
+    var canvasEl, ctx, stageEl, promptEl, timerFillEl, timerTextEl, rosterEl, bannerEl, popEl, hintEl, scorecardEl, rankingEl;
+    var rosterKey = null, cardKey = null, rankingKey = null;
+    var scale = 0, dpr = 1;
+
+    function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+    function render(now) {
+      if (!config) return;
+      renderHud(now);
+      renderRoster(now);
+      renderStageText(now);
+      renderScorecard(now);
+      renderRanking();
+      draw(now);
+      drawPanel(now);
+    }
+
+    function renderHud(now) {
+      var aiming = canThrow(now), text;
+      // 再生中はその球の人、再生が終わったら次に打つ人を出す
+      var id = anim ? anim.id : currentBowler();
+      if (resultShown()) text = '決着！';
+      else if (now < playAt) text = 'まもなくスタート';
+      else if (!id) text = '最後の球…';
+      else {
+        var n = anim ? anim.res.ball + 1 : lanes[id].throws.length + 1;
+        text = (aiming ? 'あなたの番！' : id === myId ? 'あなたの番' : nameOf(id) + ' の番') + '・' + n + '/' + BALLS + '球目';
+      }
+      setText(promptEl, text);
+
+      var waiting = !result && !!currentBowler() && idle() && now >= readyAt();
+      var left = !waiting ? 0 : aiming && rollDeadline ? Math.max(0, rollDeadline - now) : Math.max(0, readyAt() + ROLL_MS - now);
+      timerFillEl.style.width = ((left / ROLL_MS) * 100).toFixed(1) + '%';
+      timerFillEl.classList.toggle('low', waiting && left <= 4000);
+      setText(timerTextEl, waiting ? '残り ' + Math.ceil(left / 1000) + '秒' : '');
+      document.body.classList.toggle('aiming', aiming);
+    }
+
+    function renderRoster(now) {
+      var shown = resultShown(), bowler = shown ? null : anim ? anim.id : currentBowler();
+      var key = JSON.stringify([bowler, shown && result.ranking, config.players.map(function (p) { return shownResults(p.id).length + ':' + laneTotal(shownResults(p.id)); })]);
+      if (key === rosterKey) return;
+      rosterKey = key;
+      rosterEl.innerHTML = '';
+      config.players.forEach(function (p) {
+        var u = unitOf(p.id);
+        var chip = document.createElement('div');
+        chip.className = 'chip' + (p.id === bowler ? ' watching' : '');
+        chip.setAttribute('data-player', p.id);
+        var dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = unitInfo[u].color;
+        var name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = nameOf(p.id);
+        var state = document.createElement('span');
+        state.className = 'state';
+        if (shown) {
+          var rank = result.ranking.indexOf(u) + 1;
+          state.textContent = rank + '位 ' + fmt(result.totals[u]) + '点';
+          if (rank === 1) chip.className += ' winner';
+        } else {
+          // チーム戦では、メンバーの欄にチームの合計点を出す
+          var total = document.createElement('span');
+          total.className = 'total';
+          total.textContent = fmt(shownTotal(u)) + '点';
+          if (p.id === bowler) state.appendChild(document.createTextNode('🎱 '));
+          state.appendChild(total);
+        }
+        chip.appendChild(dot);
+        chip.appendChild(name);
+        chip.appendChild(state);
+        rosterEl.appendChild(chip);
+      });
+    }
+
+    function renderStageText(now) {
+      var banner = '';
+      var id = viewId(now);
+      if (resultShown()) banner = '🏆 ' + unitName(result.ranking[0]) + (!teamMode && result.ranking[0] === myId ? 'の勝ち！' : ' の勝ち！');
+      else if (now >= playAt && id && id !== myId) banner = '🎱 ' + nameOf(id) + (teamMode ? '（' + unitInfo[unitOf(id)].name + '）' : '') + ' の番';
+      setText(bannerEl, banner);
+
+      var showPop = lastPop && now < lastPop.until;
+      var html = showPop ? lastPop.text + (lastPop.sub ? '<span class="sub">' + lastPop.sub + '</span>' : '') : '';
+      if (popEl.getAttribute('data-html') !== html) {
+        popEl.setAttribute('data-html', html);
+        popEl.innerHTML = '';
+        if (showPop) {
+          popEl.appendChild(document.createTextNode(lastPop.text));
+          if (lastPop.sub) {
+            var sub = document.createElement('span');
+            sub.className = 'sub';
+            sub.textContent = lastPop.sub;
+            popEl.appendChild(sub);
+          }
+        }
+      }
+      var cls = 'pop' + (showPop && lastPop.cls ? ' ' + lastPop.cls : '');
+      if (popEl.className !== cls) popEl.className = cls;
+
+      var hint = '';
+      if (canThrow(now)) hint = charge !== null ? 'パワー ' + (chargePower(now) ? zoneName(chargePower(now)) : '－') + '　離して発射！' : '下へ引いて、離して発射';
+      else if (isPlayer && now < playAt && currentBowler() === myId) hint = '下へ引いて、離して発射';
+      setText(hintEl, hint);
+    }
+
+    function renderScorecard(now) {
+      var id = viewId(now);
+      if (!id || !lanes[id]) return;
+      var shown = shownResults(id);
+      var key = JSON.stringify([id, shown]);
+      if (key === cardKey) return;
+      cardKey = key;
+      scorecardEl.innerHTML = '';
+      for (var b = 0; b < BALLS; b++) {
+        var cell = document.createElement('div');
+        cell.className = 'ball' + (b === shown.length && !result ? ' current' : '');
+        cell.setAttribute('data-ball', String(b + 1));
+        [['label', nameOf(id) + '・' + (b + 1) + '球目'], ['score', shown[b] ? fmt(shown[b].score) : '']].forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          cell.appendChild(span);
+        });
+        scorecardEl.appendChild(cell);
+      }
+      var total = document.createElement('div');
+      total.className = 'ball total';
+      [['label', '合計'], ['score', fmt(laneTotal(shown))]].forEach(function (c) {
+        var span = document.createElement('span');
+        span.className = c[0];
+        span.textContent = c[1];
+        total.appendChild(span);
+      });
+      scorecardEl.appendChild(total);
+    }
+
+    function renderRanking() {
+      var shown = resultShown();
+      var key = shown ? result.ranking.join(',') : '';
+      if (key === rankingKey) return;
+      rankingKey = key;
+      rankingEl.classList.toggle('hidden', !shown);
+      rankingEl.innerHTML = '';
+      if (!shown) return;
+      result.ranking.forEach(function (u, i) {
+        var row = document.createElement('div');
+        row.className = 'rank-row' + (i === 0 ? ' first' : '');
+        row.setAttribute('data-unit', u);
+        [['pos', (i + 1) + '位'], ['name', unitName(u)], ['detail', fmt(result.totals[u]) + '点']].forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          row.appendChild(span);
+        });
+        rankingEl.appendChild(row);
+      });
+    }
+
+    // ---------- canvas ----------
+    // 台と、その右の発射レバーの拡大パネルを、同じ縮尺で並べる
+    function fitCanvas() {
+      var w = stageEl.clientWidth, h = stageEl.clientHeight - 36;   // 上の案内の帯の分を除く
+      if (!w || h <= 0) return;     // 初期化直後や非表示の間は 0 になる
+      var sc = Math.min((w - 16) / (W + PANEL_GAP + PANEL_W), (h - 8) / H);
+      if (sc <= 0 || sc === scale) return;
+      scale = sc;
+      dpr = window.devicePixelRatio || 1;
+      [[canvasEl, W], [panelEl, PANEL_W]].forEach(function (c) {
+        c[0].style.width = Math.floor(c[1] * sc) + 'px';
+        c[0].style.height = Math.floor(H * sc) + 'px';
+        c[0].width = Math.round(c[1] * sc * dpr);
+        c[0].height = Math.round(H * sc * dpr);
+      });
+      stageEl.style.gap = Math.floor(PANEL_GAP * sc) + 'px';
+    }
+
+    // ---------- 発射レバーの拡大パネル（論理座標は幅 PANEL_W・高さ H） ----------
+    var PANEL_W = 170;
+    var PANEL_GAP = 16;
+    var GAUGE_TOP = 190;
+    var GAUGE_H = 640;          // このゲージの長さだけ下へ引くと強さ 100
+    var GAUGE_X = 18;
+    var GAUGE_W = 30;
+
+    function zoneColor(p) { return p >= 67 ? '#ff007f' : p >= 34 ? '#ffe600' : '#39ff14'; }
+    // 強さは数字で見せない（同じ強さなら同じ動きになるので、数字が見えると全員が同じ強さをまねて結果が似る）。
+    // 弱・中・強の3段階と、ゲージの伸び方で伝える
+    function zoneName(p) { return p >= 67 ? '強' : p >= 34 ? '中' : '弱'; }
+
+    function drawPanel(now) {
+      if (!pctx || !scale || !config) return;
+      var k = scale * dpr;
+      pctx.setTransform(1, 0, 0, 1, 0, 0);
+      pctx.clearRect(0, 0, panelEl.width, panelEl.height);
+      pctx.setTransform(k, 0, 0, k, 0, 0);
+      var c = pctx;
+
+      // 今の強さ: 自分が引いている間はその強さ。ほかの人の番は、再生中（と結果を見せている間）の球を打った強さ
+      var mine = charge !== null && canThrow(now);
+      var showing = anim || (lastAnim && now < animEndAt + RESULT_PAUSE_MS ? lastAnim : null);
+      var power = 0, label = '', pulled = 0;
+      if (mine) {
+        power = chargePower(now);
+        pulled = power / 100;
+        label = 'あなた';
+      } else if (showing) {
+        power = lanes[showing.id].throws[showing.res.ball] || 0;
+        label = nameOf(showing.id);
+      }
+
+      // 枠
+      c.strokeStyle = 'rgba(0, 240, 255, 0.5)';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(12, 6); c.lineTo(PANEL_W - 12, 6); c.quadraticCurveTo(PANEL_W - 4, 6, PANEL_W - 4, 14);
+      c.lineTo(PANEL_W - 4, H - 14); c.quadraticCurveTo(PANEL_W - 4, H - 6, PANEL_W - 12, H - 6);
+      c.lineTo(12, H - 6); c.quadraticCurveTo(4, H - 6, 4, H - 14); c.lineTo(4, 14); c.quadraticCurveTo(4, 6, 12, 6);
+      c.stroke();
+
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#94a3b8';
+      c.font = 'bold 18px "Segoe UI", sans-serif';
+      c.fillText('パワー', PANEL_W / 2, 38);
+      c.shadowColor = zoneColor(power);
+      c.shadowBlur = power ? 16 : 0;
+      c.fillStyle = power ? zoneColor(power) : '#475569';
+      c.font = 'bold 64px "Segoe UI", sans-serif';
+      c.fillText(power ? zoneName(power) : '－', PANEL_W / 2, 100);
+      c.shadowBlur = 0;
+      c.fillStyle = '#cbd5e1';
+      c.font = '15px "Segoe UI", sans-serif';
+      c.fillText(label, PANEL_W / 2, 150);
+
+      // ゲージ（下へ引くほど伸びる）。弱・中・強の色分けと目盛り
+      var gx = GAUGE_X, gy = GAUGE_TOP;
+      [[0, 34, '#39ff14', '弱'], [34, 67, '#ffe600', '中'], [67, 100, '#ff007f', '強']].forEach(function (z) {
+        var y0 = gy + (z[0] / 100) * GAUGE_H, y1 = gy + (z[1] / 100) * GAUGE_H;
+        c.fillStyle = z[2] + '26';
+        c.fillRect(gx, y0, GAUGE_W, y1 - y0);
+        c.fillStyle = z[2];
+        c.font = 'bold 15px "Segoe UI", sans-serif';
+        c.fillText(z[3], gx + GAUGE_W / 2, (y0 + y1) / 2);
+      });
+      if (power) {
+        var grad = c.createLinearGradient(0, gy, 0, gy + GAUGE_H);
+        grad.addColorStop(0, '#39ff14');
+        grad.addColorStop(0.5, '#ffe600');
+        grad.addColorStop(1, '#ff007f');
+        c.fillStyle = grad;
+        c.globalAlpha = 0.75;
+        c.fillRect(gx, gy, GAUGE_W, (power / 100) * GAUGE_H);
+        c.globalAlpha = 1;
+      }
+      c.strokeStyle = 'rgba(226, 232, 240, 0.6)';
+      c.lineWidth = 2;
+      c.strokeRect(gx, gy, GAUGE_W, GAUGE_H);
+
+      // 発射レバー（拡大）: 筒の中で、球とレバーが引いた分だけ下がり、ばねが縮む
+      var tx = 118, tw = 40, top = GAUGE_TOP - 20, bottom = GAUGE_TOP + GAUGE_H + 70;
+      c.strokeStyle = 'rgba(0, 240, 255, 0.6)';
+      c.lineWidth = 3;
+      c.strokeRect(tx - tw / 2, top, tw, bottom - top);
+      var knobY = GAUGE_TOP + 20 + pulled * GAUGE_H;
+      // ばね（レバーの下から筒の底まで）
+      c.strokeStyle = '#94a3b8';
+      c.lineWidth = 3;
+      c.beginPath();
+      var coils = 10, sy = knobY + 14, ey = bottom - 6;
+      for (var z = 0; z <= coils; z++) {
+        var yy = sy + ((ey - sy) * z) / coils;
+        c[z === 0 ? 'moveTo' : 'lineTo'](tx + (z % 2 === 0 ? -14 : 14), yy);
+      }
+      c.stroke();
+      // レバー
+      c.fillStyle = mine ? zoneColor(power) : '#64748b';
+      c.fillRect(tx - 16, knobY, 32, 14);
+      // 球（自分か、今の番の人の色）
+      var bid = mine ? myId : showing ? showing.id : currentBowler();
+      if (!showing || mine) {
+        c.shadowColor = colorOf(bid);
+        c.shadowBlur = 14;
+        c.fillStyle = colorOf(bid);
+        c.beginPath();
+        c.arc(tx, knobY - 14, 13, 0, Math.PI * 2);
+        c.fill();
+        c.shadowBlur = 0;
+      }
+      c.textAlign = 'center';
+      c.fillStyle = '#cbd5e1';
+      c.font = 'bold 15px "Segoe UI", sans-serif';
+      c.fillText(canThrow(now) ? '↓ 引いて離す' : '', PANEL_W / 2, H - 40);
+    }
+
+    function colorOf(id) { return id && unitInfo[unitOf(id)] ? unitInfo[unitOf(id)].color : '#00f0ff'; }
+
+    function draw(now) {
+      if (!ctx || !scale || !config) return;
+      var k = scale * dpr;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+
+      // 再生中（と結果を見せている間）の球の位置と、点の入ったもの
+      var showing = anim || (lastAnim && now < animEndAt + RESULT_PAUSE_MS ? lastAnim : null);
+      var el = showing ? (anim ? (now - anim.startAt) / 1000 : showing.res.duration) : 0;
+      var flash = {};
+      var pops = [];
+      if (showing) {
+        showing.res.events.forEach(function (ev) {
+          var age = el - ev.t;
+          if (age < 0) return;
+          if (age < 0.18) flash[ev.kind + ev.i] = true;
+          if (age < 0.7 && ev.kind !== 'slot') pops.push({ ev: ev, age: age });
+          if (ev.kind === 'slot') flash['slot' + ev.i] = true;
+        });
+      }
+
+      // 台
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(0, 240, 255, 0.8)';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      SEGMENTS.forEach(function (s) {
+        if (s[4] !== 'wall') return;
+        ctx.moveTo(s[0], s[1]);
+        ctx.lineTo(s[2], s[3]);
+      });
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
+      ctx.lineWidth = 3;
+      SEGMENTS.forEach(function (s) {
+        if (s[4] !== 'gate') return;
+        ctx.beginPath();
+        ctx.moveTo(s[0], s[1]);
+        ctx.lineTo(s[2], s[3]);
+        ctx.stroke();
+      });
+      // キッカー
+      SEGMENTS.forEach(function (s, i) {
+        if (s[4] !== 'kick') return;
+        var on = flash['kicker' + i];
+        ctx.shadowColor = '#ffe600';
+        ctx.shadowBlur = on ? 24 : 10;
+        ctx.strokeStyle = on ? '#ffffff' : '#ffe600';
+        ctx.lineWidth = on ? 10 : 8;
+        ctx.beginPath();
+        ctx.moveTo(s[0], s[1]);
+        ctx.lineTo(s[2], s[3]);
+        ctx.stroke();
+      });
+      // バンパー
+      bumpers.forEach(function (b, i) {
+        var on = flash['bumper' + i];
+        ctx.shadowColor = '#ff007f';
+        ctx.shadowBlur = on ? 30 : 14;
+        ctx.fillStyle = on ? '#ffffff' : 'rgba(255, 0, 127, 0.35)';
+        ctx.strokeStyle = '#ff007f';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(b[0], b[1], on ? BUMPER_R + 3 : BUMPER_R, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = on ? '#ff007f' : '#ffffff';
+        ctx.font = 'bold 13px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(BUMPER_POINTS), b[0], b[1]);
+      });
+      // 釘
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.7)';
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#e2e8f0';
+      PEGS.forEach(function (p) {
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], PEG_R, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.shadowBlur = 0;
+      // ポケットの点数（外側ほど明るい色）
+      SLOT_POINTS.forEach(function (pts, i) {
+        var x = slotCenter(i), on = flash['slot' + i];
+        if (on) {
+          ctx.fillStyle = 'rgba(255, 230, 0, 0.35)';
+          ctx.fillRect(x - 27, SLOT_TOP, 54, 1000 - SLOT_TOP);
+        }
+        ctx.fillStyle = pts >= 3000 ? '#ff007f' : pts >= 1000 ? '#ffe600' : pts >= 500 ? '#39ff14' : '#94a3b8';
+        ctx.font = 'bold ' + (pts >= 1000 ? 15 : 14) + 'px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pts >= 1000 ? (pts / 1000) + 'k' : String(pts), x, 982);
+      });
+
+      // 発射レバー
+      var pull = charge !== null && canThrow(now) ? chargePower(now) / 100 : 0;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (var z = 0; z < 6; z++) {
+        var zy = 982 + pull * 14 + z * (14 - pull * 8) / 6;
+        ctx.moveTo(LANE_X + 8, zy);
+        ctx.lineTo(590 - 8, zy + 2);
+      }
+      ctx.stroke();
+
+      // 球
+      var id = viewId(now), color = colorOf(id);
+      var pos = null, trail = [];
+      if (showing) {
+        var snaps = showing.res.snaps;
+        if (snaps.length) {
+          var idx = Math.min(snaps.length - 1, Math.floor(el * 60));
+          pos = snaps[idx];
+          for (var tr = 1; tr <= 5 && anim; tr++) if (idx - tr * 2 >= 0) trail.push(snaps[idx - tr * 2]);
+        }
+      } else if (!result && currentBowler()) {
+        pos = [START[0], START[1] + pull * 14];
+      }
+      trail.forEach(function (p, i) {
+        ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.18 - i * 0.03) + ')';
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], BALL_R - i, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      if (pos) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(pos[0], pos[1], BALL_R, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(pos[0] - 3, pos[1] - 3, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 点が入った場所の +100 など
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      pops.forEach(function (p) {
+        ctx.globalAlpha = 1 - p.age / 0.7;
+        ctx.font = 'bold 18px "Segoe UI", sans-serif';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(10, 11, 16, 0.9)';
+        ctx.strokeText('+' + p.ev.pts, p.ev.x, p.ev.y - 24 - p.age * 40);
+        ctx.fillStyle = p.ev.kind === 'bumper' ? '#ff7ab8' : '#ffe600';
+        ctx.fillText('+' + p.ev.pts, p.ev.x, p.ev.y - 24 - p.age * 40);
+      });
+      ctx.globalAlpha = 1;
+
+      // 再生中の、この球の点数
+      if (showing && anim) {
+        var sum = 0;
+        showing.res.events.forEach(function (ev) { if (ev.t <= el && ev.kind !== 'slot') sum += ev.pts; });
+        ctx.font = 'bold 26px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(10, 11, 16, 0.9)';
+        // 上の台形と中ほどのバンパーの間の、空いている帯に出す
+        ctx.strokeText(fmt(sum), 300, 272);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(fmt(sum), 300, 272);
+      }
+    }
+
+    function applyObsMode(isObs) {
+      document.body.classList.toggle('transparent', isObs);
+    }
+
+    Hitsumabushi.init({
+      onCreateMatch: function () {
+        canvasEl = document.getElementById('board');
+        ctx = canvasEl.getContext('2d');
+        panelEl = document.getElementById('plunger');
+        pctx = panelEl.getContext('2d');
+        stageEl = document.getElementById('stage');
+        promptEl = document.getElementById('prompt');
+        timerFillEl = document.getElementById('timerFill');
+        timerTextEl = document.getElementById('timerText');
+        rosterEl = document.getElementById('roster');
+        bannerEl = document.getElementById('banner');
+        popEl = document.getElementById('pop');
+        hintEl = document.getElementById('hint');
+        scorecardEl = document.getElementById('scorecard');
+        rankingEl = document.getElementById('ranking');
+
+        stageEl.addEventListener('pointerdown', onPointerDown);
+        stageEl.addEventListener('pointermove', onPointerMove);
+        stageEl.addEventListener('pointerup', onPointerUp);
+        stageEl.addEventListener('pointercancel', onPointerUp);
+        // 長押しで画面がスクロール・ズーム・メニュー表示しないようにする
+        stageEl.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+        stageEl.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+        stageEl.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('keyup', onKeyUp);
+        document.addEventListener('pointerdown', unlockAudio);
+        var muteBtn = document.getElementById('muteBtn');
+        muteBtn.addEventListener('click', function () {
+          unlockAudio();
+          muted = !muted;
+          muteBtn.textContent = muted ? '🔇' : '🔊';
+        });
+
+        new ResizeObserver(fitCanvas).observe(stageEl);
+      },
+
+      onStartMatch: function (cfg) {
+        config = cfg;
+        myId = cfg.localPlayerId;
+        document.body.classList.toggle('spectating', Hitsumabushi.isSpectator());
+        applyObsMode(cfg.isObsMode);
+
+        teamMode = cfg.players.some(function (p) { return !!p.teamId; });
+        players = {};
+        units = [];
+        unitInfo = {};
+        var palette = ['#00f0ff', '#39ff14', '#ffe600', '#a855f7', '#ff8a00', '#3b82f6', '#f472b6', '#ffffff'];
+        cfg.players.forEach(function (p, i) {
+          var u = teamMode ? p.teamId : p.id;
+          players[p.id] = { name: p.name, unit: u, isCpu: !!p.isCpu, seat: i };
+          if (!unitInfo[u]) {
+            unitInfo[u] = { name: teamMode ? p.teamName : p.name, color: palette[units.length % palette.length], members: [] };
+            units.push(u);
+          }
+          unitInfo[u].members.push(p.id);
+        });
+        // 着席していない部屋の作成者は観戦者ではないが、打つ人でもない
+        isPlayer = myId !== null && !Hitsumabushi.isSpectator() && !!players[myId];
+
+        bumpers = BUMPERS;
+        lanes = {};
+        cfg.players.forEach(function (p) { lanes[p.id] = { throws: [], results: [] }; });
+        turnOrder = makeTurnOrder();
+        playAt = Date.now() + INTRO_MS;
+        rollDeadline = 0;
+        animEndAt = 0;
+        result = null;
+        resultAt = 0;
+        overSent = false;
+        anim = null;
+        animQueue = [];
+        lastAnim = null;
+        lastView = null;
+        lastPop = null;
+        gmTurn = null;
+        charge = null;
+        rosterKey = null;
+        cardKey = null;
+        rankingKey = null;
+        publishState();
+        if (ticker) clearInterval(ticker);
+        ticker = setInterval(tick, 16);
+        render(Date.now());
+      },
+
+      onMatchState: function (state) {
+        if (!state) return;
+        if (typeof state.playWall === 'number') playAt = state.playWall;
+        // 途中から入ったら、それまでの打ち出しを全部計算し直して点数をそろえる（再生はしない）
+        Object.keys(state.throws || {}).forEach(function (id) {
+          if (!lanes[id] || lanes[id].throws.length) return;
+          (state.throws[id] || []).forEach(function (p) { applyThrow(id, p === null ? null : clampPower(p)); });
+        });
+        if (state.result) result = state.result;
+        render(Date.now());
+      },
+
+      onGameData: function (payload, senderId) {
+        if (Hitsumabushi.phase === 'over' || !payload || !config) return;
+        var now = Date.now();
+        var fromGm = senderId === config.gameMasterId;
+        if (payload.type === 'THROW') {
+          // CPU の打ち出しと、回線が切れた人の1球（p: null）は進行役が id を付けて送る。人は自分の打ち出しだけを送れる
+          var id = payload.id !== undefined ? payload.id : senderId;
+          if (payload.id !== undefined && !fromGm) return;
+          if (payload.id !== undefined && payload.p !== null && !(players[id] && players[id].isCpu)) return;
+          if (payload.p === null) { if (payload.id !== undefined) recordThrow(id, null, now); return; }
+          var power = clampPower(payload.p);
+          if (power !== null) recordThrow(id, power, now);
+        } else if (payload.type === 'RESULT' && fromGm && !result && Array.isArray(payload.ranking)) {
+          result = { ranking: payload.ranking, totals: payload.totals || {} };
+          resultAt = now;
+          render(now);
+        }
+      },
+
+      onError: function (code, detail) {
+        console.error('[neon-pinball]', code, detail && detail.message);
+      }
+    });
+  </script>
+</body>
+</html>
