@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ネオン・リフレックス</title>
+  <style>
+    :root {
+      --bg: #07080d;
+      --card: rgba(20, 24, 40, 0.92);
+      --cyan: #00f0ff;
+      --pink: #ff2e88;
+      --lime: #39ff14;
+      --gold: #ffe600;
+      --orange: #ff8a00;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { overscroll-behavior: none; overflow: hidden; }
+    body {
+      font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      background: var(--bg);
+      color: #fff;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body.transparent { background: transparent !important; }
+
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    header h1 { font-size: clamp(1rem, 4vw, 1.3rem); color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, 0.6); }
+    .round { font-family: 'Courier New', monospace; color: var(--muted); font-size: 0.95rem; }
+    .round b { color: #fff; font-size: 1.1rem; }
+    .spectator-badge {
+      display: none;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 0.8rem;
+    }
+    body.spectating .spectator-badge { display: inline-block; }
+
+    /* 色が変わるパネル。ここを押す（観戦中は押せない） */
+    #arena {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 180px;
+      border-radius: 20px;
+      border: 2px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-align: center;
+      cursor: pointer;
+      touch-action: none;
+      background: #11131c;
+      transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+    }
+    body.spectating #arena { cursor: default; }
+    #arena .big { font-size: clamp(2.2rem, 12vw, 4.5rem); font-weight: 800; letter-spacing: 2px; }
+    #arena .sub { font-size: clamp(0.85rem, 3.4vw, 1.05rem); color: rgba(255, 255, 255, 0.8); min-height: 1.3em; }
+    #arena .ms { font-family: 'Courier New', monospace; }
+
+    #arena.countdown { background: #11131c; }
+    #arena.wait {
+      background: #3a0618;
+      border-color: var(--pink);
+      box-shadow: 0 0 30px rgba(255, 46, 136, 0.45) inset;
+    }
+    #arena.wait .big { color: var(--pink); text-shadow: 0 0 18px rgba(255, 46, 136, 0.8); }
+    /* GO は一瞬で切り替える（じわっと変わると反応が遅れる） */
+    #arena.go {
+      transition: none;
+      background: var(--lime);
+      border-color: #d9ffcf;
+      box-shadow: 0 0 60px rgba(57, 255, 20, 0.8);
+    }
+    #arena.go .big, #arena.go .sub { color: #052100; text-shadow: none; }
+    #arena.show { background: #08202a; border-color: var(--cyan); }
+    #arena.show .big { color: var(--cyan); text-shadow: 0 0 16px rgba(0, 240, 255, 0.7); }
+    #arena.foul { background: #2a1600; border-color: var(--orange); }
+    #arena.foul .big { color: var(--orange); text-shadow: 0 0 16px rgba(255, 138, 0, 0.7); }
+    #arena.done { background: #11131c; border-color: rgba(0, 240, 255, 0.4); }
+    #arena.done .big { color: var(--cyan); }
+
+    /* みんなの記録 */
+    #board {
+      flex: 0 0 auto;
+      max-height: 38vh;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      border-radius: 14px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .prow { display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, 2.9em) 3.2em; gap: 4px; align-items: center; font-size: 0.8rem; }
+    .prow.head { color: var(--muted); font-size: 0.7rem; }
+    .prow .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prow.me .pname { color: var(--cyan); font-weight: 700; }
+    .cell {
+      text-align: center;
+      font-family: 'Courier New', monospace;
+      border-radius: 6px;
+      padding: 2px 0;
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.35);
+    }
+    .cell.v { color: #fff; }
+    .cell.f { color: var(--orange); }
+    .cell.avg { color: var(--gold); background: transparent; }
+
+    /* 結果 */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 6, 10, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #overlay[hidden] { display: none; }
+    body.transparent #overlay { background: rgba(5, 6, 10, 0.6); }
+    #resultBox {
+      width: 100%;
+      max-width: 460px;
+      max-height: 100%;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--gold);
+      border-radius: 18px;
+      box-shadow: 0 0 30px rgba(255, 230, 0, 0.25);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #resultBox h2 { text-align: center; color: var(--gold); font-size: 1.3rem; margin-bottom: 4px; }
+    .rrow {
+      display: grid;
+      grid-template-columns: 1.8em minmax(0, 1fr) auto auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: 0.9rem;
+    }
+    .rrow.top { border: 1px solid var(--gold); box-shadow: 0 0 12px rgba(255, 230, 0, 0.3); }
+    .rrow .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rrow .avg { font-family: 'Courier New', monospace; color: var(--cyan); font-weight: 700; }
+    .rrow .best { font-family: 'Courier New', monospace; color: var(--muted); font-size: 0.75rem; }
+    .rrow .title { grid-column: 2 / 5; color: var(--muted); font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚡ ネオン・リフレックス</h1>
+    <span class="spectator-badge">👀 観戦中</span>
+    <span class="round" id="round">ROUND <b>-</b> / 5</span>
+  </header>
+
+  <div id="arena" class="countdown">
+    <div class="big" id="big">READY</div>
+    <div class="sub" id="sub">緑に変わったら、すぐタップ！</div>
+  </div>
+
+  <div id="board"></div>
+
+  <div id="overlay" hidden>
+    <div id="resultBox"></div>
+  </div>
+
+  <!--
+    ひつまぶしSDKを公開URLから読み込む。グローバルの `Hitsumabushi` として利用できる。
+    URLの版を固定しているので、SDKが更新されてもこのゲームの動きは変わらない。
+  -->
+  <script src="https://milightpartner.jp/sdk/0.29.2/hitsumabushi-sdk.js"></script>
+  <script>
+    // ---- ルールの数値（試遊で調整する） ----
+    const ROUNDS = 5;
+    const COUNTDOWN_MS = 1500;     // 開始前の「READY」
+    const WAIT_MIN_MS = 1500;      // 赤になってから緑に変わるまで（ランダム）
+    const WAIT_SPAN_MS = 2500;     //   → 1.5〜4.0 秒
+    const PENALTY_MS = 1000;       // フライング・押し忘れのときの記録。これより遅い記録もこの値で打ち切る
+    const SHOW_MS = 1300;          // 1回の記録を見せてから次の回へ
+    const MATCH_LIMIT_MS = 45000;  // 開始からこの時間を過ぎても記録が届かない回はペナルティ（切断対策）
+    const REVEAL_MS = 3000;        // 結果の公開から決着の報告まで
+    // CPU の反応時間（ミリ秒）とフライングする確率
+    const CPU_MIN_MS = 210;
+    const CPU_SPAN_MS = 170;
+    const CPU_FOUL_RATE = 0.06;
+
+    const $ = (id) => document.getElementById(id);
+
+    // ---- 試合の状態（onStartMatch で毎回作り直す） ----
+    let S = null;
+    let timers = [];
+    // 今の試合より先の試合のパケット（onStartMatch より先に届くことがある）
+    let pending = [];
+
+    function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+    function newState(config) {
+      const players = config.players.map((p) => ({ id: p.id, name: p.name, isCpu: !!p.isCpu }));
+      const me = config.localPlayerId;
+      const startAt = Date.now() + COUNTDOWN_MS;
+      const trials = {};
+      players.forEach((p) => { trials[p.id] = []; });
+      return {
+        match: config.matchNumber,
+        players,
+        me,
+        canPlay: !Hitsumabushi.isSpectator() && me !== null && players.some((p) => p.id === me),
+        stage: 'countdown',          // countdown / play / reveal
+        startAt,
+        timeoutAt: startAt + MATCH_LIMIT_MS,
+        trials,                      // id -> [{ ms, f }]（f はフライング・押し忘れ）
+        missing: {},                 // id -> true（時間内に記録が揃わなかった）
+        // 自分の計測
+        phase: 'idle',               // idle / wait / go / show / done
+        goPerf: 0,                   // 緑に変わった時刻（performance.now）
+        trialSeq: 0,                 // 古いタイマーを無視するための番号
+        lastMs: null,
+        lastFoul: null,              // 'early'（フライング）/ 'late'（押し忘れ）
+        cpu: [],                     // 進行役だけが持つ CPU の予定
+      };
+    }
+
+    const doneCount = (id) => S.trials[id].length;
+    const allDone = () => S.players.every((p) => doneCount(p.id) >= ROUNDS);
+    const nameOf = (id) => (S.players.find((p) => p.id === id) || { name: '?' }).name;
+
+    // ---- 自分の計測 ----
+    function startTrial() {
+      if (S.stage !== 'play' || doneCount(S.me) >= ROUNDS) return;
+      const seq = ++S.trialSeq;
+      S.phase = 'wait';
+      render();
+      later(WAIT_MIN_MS + Math.random() * WAIT_SPAN_MS, () => {
+        if (S.trialSeq !== seq || S.phase !== 'wait') return;
+        S.phase = 'go';
+        S.goPerf = performance.now();
+        render();
+        // 実際に画面へ出るのは次の描画なので、そこを基準にし直す
+        requestAnimationFrame(() => {
+          if (S.trialSeq === seq && S.phase === 'go') S.goPerf = performance.now();
+        });
+        later(PENALTY_MS, () => {
+          if (S.trialSeq === seq && S.phase === 'go') finishTrial(PENALTY_MS, 'late');
+        });
+      });
+    }
+
+    function onPress() {
+      if (!S || !S.canPlay || Hitsumabushi.phase !== 'playing' || S.stage !== 'play') return;
+      if (S.phase === 'wait') finishTrial(PENALTY_MS, 'early');
+      else if (S.phase === 'go') {
+        const ms = Math.round(performance.now() - S.goPerf);
+        // 緑が画面に出る前に押していたらフライング
+        if (ms <= 0) finishTrial(PENALTY_MS, 'early');
+        else finishTrial(Math.min(PENALTY_MS, ms), null);
+      }
+    }
+
+    function finishTrial(ms, foul) {
+      if (S.phase !== 'wait' && S.phase !== 'go') return;
+      S.trialSeq++;
+      S.phase = 'show';
+      S.lastMs = ms;
+      S.lastFoul = foul;
+      const i = doneCount(S.me);
+      // 送ってから記録する（最後の記録で決着まで進むと、その後の送信は止められるため）
+      Hitsumabushi.sendGameData({ t: 'r', m: S.match, i, ms, f: !!foul });
+      recordTrial(S.me, i, ms, !!foul);
+      if (S.stage !== 'play') return;
+      later(SHOW_MS, () => {
+        if (S.stage !== 'play') return;
+        if (doneCount(S.me) >= ROUNDS) { S.phase = 'done'; render(); }
+        else startTrial();
+      });
+      render();
+    }
+
+    // ---- 全員：記録と公開 ----
+    function recordTrial(id, i, ms, f) {
+      if (S.stage === 'reveal' || i !== doneCount(id) || i >= ROUNDS) return;
+      S.trials[id].push({ ms, f });
+      renderBoard();
+      if (allDone()) startReveal();
+    }
+
+    function applyPacket(p, senderId) {
+      if (!S.players.some((x) => x.id === senderId)) return;
+      if (senderId === S.me) return;
+      if (p.t === 'r' && Number.isInteger(p.i) && Number.isInteger(p.ms) && p.ms > 0 && p.ms <= PENALTY_MS) {
+        recordTrial(senderId, p.i, p.ms, !!p.f);
+      }
+    }
+
+    function statsOf(id) {
+      const t = S.trials[id];
+      const sum = t.reduce((a, x) => a + x.ms, 0) + (ROUNDS - t.length) * PENALTY_MS;
+      const clean = t.filter((x) => !x.f).map((x) => x.ms);
+      return {
+        avg: Math.round(sum / ROUNDS),
+        best: clean.length ? Math.min(...clean) : null,
+        fouls: t.filter((x) => x.f).length + (ROUNDS - t.length),
+      };
+    }
+
+    // 平均が速い順。並んだら一番速い1回が速い順、それでも並んだら席順
+    function ranking() {
+      const ids = S.players.map((p) => p.id);
+      const st = {};
+      ids.forEach((id) => { st[id] = statsOf(id); });
+      return ids.slice().sort((a, b) =>
+        (st[a].avg - st[b].avg) ||
+        ((st[a].best ?? PENALTY_MS + 1) - (st[b].best ?? PENALTY_MS + 1)) ||
+        (ids.indexOf(a) - ids.indexOf(b)));
+    }
+
+    function startReveal() {
+      if (S.stage === 'reveal') return;
+      S.stage = 'reveal';
+      S.trialSeq++;
+      S.phase = 'done';
+      render();
+      showResult();
+      if (Hitsumabushi.isGameMaster()) later(REVEAL_MS, finishMatch);
+    }
+
+    function finishMatch() {
+      if (Hitsumabushi.phase !== 'playing') return;
+      const rankings = ranking();
+      const scores = {};
+      S.players.forEach((p) => { scores[p.id] = statsOf(p.id).avg; });
+      Hitsumabushi.sendGameOver({ winnerPlayerId: rankings[0], rankings, scores });
+    }
+
+    // ---- 進行役だけ：CPU ----
+    function planCpu() {
+      S.cpu = S.players.filter((p) => p.isCpu).map((p) => {
+        const plan = [];
+        let t = S.startAt + 300 + Math.random() * 600;
+        for (let i = 0; i < ROUNDS; i++) {
+          const wait = WAIT_MIN_MS + Math.random() * WAIT_SPAN_MS;
+          if (Math.random() < CPU_FOUL_RATE) {
+            const at = t + wait * (0.4 + Math.random() * 0.5);
+            plan.push({ at, ms: PENALTY_MS, f: true });
+            t = at + SHOW_MS;
+          } else {
+            const ms = Math.round(CPU_MIN_MS + Math.random() * CPU_SPAN_MS);
+            plan.push({ at: t + wait + ms, ms, f: false });
+            t += wait + ms + SHOW_MS;
+          }
+        }
+        return { id: p.id, plan };
+      });
+    }
+
+    function tickCpu(now) {
+      for (const c of S.cpu) {
+        const i = doneCount(c.id);
+        if (i >= ROUNDS || now < c.plan[i].at) continue;
+        const { ms, f } = c.plan[i];
+        Hitsumabushi.sendGameDataAs(c.id, { t: 'r', m: S.match, i, ms, f });
+        recordTrial(c.id, i, ms, f);
+      }
+    }
+
+    // ---- 毎フレーム ----
+    function tick(now) {
+      if (!S || Hitsumabushi.phase !== 'playing') return;
+      if (S.stage === 'countdown' && now >= S.startAt) {
+        S.stage = 'play';
+        if (S.canPlay) startTrial();
+        else render();
+      }
+      if (S.stage === 'play' && Hitsumabushi.isGameMaster()) tickCpu(now);
+      // 切断などで記録が揃わない人は、残りの回をペナルティとして扱う
+      if (S.stage !== 'reveal' && now >= S.timeoutAt) {
+        S.players.forEach((p) => { if (doneCount(p.id) < ROUNDS) S.missing[p.id] = true; });
+        startReveal();
+      }
+    }
+
+    // ---- 描画 ----
+    function setArena(cls, big, sub) {
+      const a = $('arena');
+      if (a.className !== cls) a.className = cls;
+      $('big').textContent = big;
+      $('sub').textContent = sub;
+    }
+
+    function render() {
+      if (!S) return;
+      const n = S.canPlay ? Math.min(ROUNDS, doneCount(S.me) + (S.phase === 'show' || S.phase === 'done' ? 0 : 1)) : '-';
+      $('round').innerHTML = 'ROUND <b>' + (S.stage === 'countdown' ? '-' : n) + '</b> / ' + ROUNDS;
+
+      if (S.stage === 'countdown') {
+        setArena('countdown', 'READY', '赤い間はガマン。緑に変わったらすぐタップ！');
+      } else if (!S.canPlay) {
+        setArena('done', S.stage === 'reveal' ? '結果発表' : '計測中', 'みんなの記録を見ています');
+      } else if (S.phase === 'wait') {
+        setArena('wait', 'まだ…', '緑に変わるまで待って');
+      } else if (S.phase === 'go') {
+        setArena('go', 'タップ！', '');
+      } else if (S.phase === 'show') {
+        if (S.lastFoul === 'early') setArena('foul', 'フライング！', PENALTY_MS + ' ms として記録');
+        else if (S.lastFoul === 'late') setArena('foul', '時間切れ', PENALTY_MS + ' ms として記録');
+        else setArena('show', S.lastMs + ' ms', gradeOf(S.lastMs));
+      } else if (S.phase === 'done') {
+        const st = statsOf(S.me);
+        setArena('done', '平均 ' + st.avg + ' ms', S.stage === 'reveal' ? '結果発表' : 'ほかの人を待っています');
+      }
+    }
+
+    function gradeOf(ms) {
+      if (ms < 180) return '人間やめてる…！？';
+      if (ms < 220) return 'めちゃくちゃ速い！';
+      if (ms < 260) return '速い！';
+      if (ms < 320) return 'いい反応';
+      if (ms < 400) return 'ふつう';
+      return 'もうちょっと！';
+    }
+
+    function renderBoard() {
+      const box = $('board');
+      box.textContent = '';
+      const head = document.createElement('div');
+      head.className = 'prow head';
+      head.append(cellOf('', 'pname'));
+      for (let i = 1; i <= ROUNDS; i++) head.append(cellOf(String(i), ''));
+      head.append(cellOf('平均', ''));
+      box.append(head);
+      S.players.forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'prow' + (p.id === S.me ? ' me' : '');
+        row.dataset.player = p.id;
+        row.append(cellOf(p.name + (p.isCpu ? ' 🤖' : '') + (p.id === S.me ? '（あなた）' : ''), 'pname'));
+        const t = S.trials[p.id];
+        for (let i = 0; i < ROUNDS; i++) {
+          const x = t[i];
+          if (!x) row.append(cellOf('—', 'cell'));
+          else if (x.f) row.append(cellOf('F', 'cell f'));
+          else row.append(cellOf(String(x.ms), 'cell v'));
+        }
+        row.append(cellOf(t.length >= ROUNDS || S.stage === 'reveal' ? String(statsOf(p.id).avg) : '', 'cell avg'));
+        box.append(row);
+      });
+    }
+
+    function cellOf(text, cls) {
+      const d = document.createElement('div');
+      if (cls) d.className = cls;
+      d.textContent = text;
+      return d;
+    }
+
+    function showResult() {
+      renderBoard();
+      const box = $('resultBox');
+      box.textContent = '';
+      const order = ranking();
+      const h = document.createElement('h2');
+      h.textContent = '🏆 ' + nameOf(order[0]) + ' の勝ち！';
+      box.append(h);
+      order.forEach((id, idx) => {
+        const st = statsOf(id);
+        const row = document.createElement('div');
+        row.className = 'rrow' + (idx === 0 ? ' top' : '');
+        row.dataset.player = id;
+        const medal = cellOf(['🥇', '🥈', '🥉'][idx] || String(idx + 1), '');
+        const who = cellOf(nameOf(id) + (id === S.me ? '（あなた）' : ''), 'who');
+        const avg = cellOf(st.avg + ' ms', 'avg');
+        const best = cellOf('最速 ' + (st.best === null ? '—' : st.best + ' ms'), 'best');
+        row.append(medal, who, avg, best);
+        const notes = [];
+        if (S.missing[id]) notes.push('記録が届かなかった回はペナルティ');
+        else if (st.fouls > 0) notes.push('フライング・時間切れ ' + st.fouls + ' 回');
+        if (notes.length) row.append(cellOf(notes.join(' / '), 'title'));
+        box.append(row);
+      });
+      $('overlay').hidden = false;
+    }
+
+    Hitsumabushi.init({
+      onCreateMatch: () => {
+        const arena = $('arena');
+        arena.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+        arena.addEventListener('contextmenu', (e) => e.preventDefault());
+        arena.addEventListener('pointerdown', (e) => { e.preventDefault(); onPress(); });
+        document.addEventListener('keydown', (e) => {
+          if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') return;
+          e.preventDefault();
+          if (!e.repeat) onPress();
+        });
+
+        const loop = () => {
+          tick(Date.now());
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+        // 裏のタブでは描画が止まるので、時間の進行はタイマーでも見る
+        setInterval(() => tick(Date.now()), 250);
+      },
+
+      // 毎試合（リマッチ含む）の開始時。試合の状態・タイマー・表示はすべてここで作り直す
+      onStartMatch: (config) => {
+        clearTimers();
+        S = newState(config);
+        document.body.classList.toggle('spectating', !S.canPlay);
+        document.body.classList.toggle('transparent', !!config.isObsMode);
+        $('overlay').hidden = true;
+        $('resultBox').textContent = '';
+        if (Hitsumabushi.isGameMaster()) planCpu();
+        renderBoard();
+        const queued = pending.filter((q) => q.p.m === S.match);
+        pending = pending.filter((q) => q.p.m > S.match);
+        queued.forEach((q) => applyPacket(q.p, q.senderId));
+        render();
+      },
+
+      onObsModeChange: (isObs) => {
+        document.body.classList.toggle('transparent', !!isObs);
+      },
+
+      onGameData: (p, senderId) => {
+        if (Hitsumabushi.phase === 'over') return;
+        if (!p || typeof p.m !== 'number') return;
+        if (!S || p.m > S.match) { pending.push({ p, senderId }); return; }
+        if (p.m < S.match) return; // 前の試合の残り
+        applyPacket(p, senderId);
+      },
+    });
+  </script>
+</body>
+</html>
