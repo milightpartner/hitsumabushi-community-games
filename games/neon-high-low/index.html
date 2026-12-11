@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ネオン・ハイ＆ロー</title>
+  <style>
+    :root {
+      --bg: #07080d;
+      --card: rgba(20, 24, 40, 0.92);
+      --cyan: #00f0ff;
+      --pink: #ff2e88;
+      --lime: #39ff14;
+      --gold: #ffe600;
+      --orange: #ff8a00;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { overscroll-behavior: none; overflow: hidden; }
+    body {
+      font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      background: var(--bg);
+      color: #fff;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body.transparent { background: transparent !important; }
+
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    header h1 { font-size: clamp(1rem, 4vw, 1.3rem); color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, 0.6); }
+    .round { font-family: 'Courier New', monospace; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
+    .round b { color: #fff; }
+    .spectator-badge {
+      display: none;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 0.8rem;
+    }
+    body.spectating .spectator-badge { display: inline-block; }
+
+    /* ---- 場のカードと次のカード ---- */
+    #table {
+      flex: 1 1 auto;
+      min-height: 150px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 6vw, 40px);
+      position: relative;
+    }
+    .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .slot .label { font-size: 0.75rem; color: var(--muted); letter-spacing: 1px; }
+    .pcard {
+      width: clamp(78px, 28vw, 140px);
+      aspect-ratio: 5 / 7;
+      border-radius: 12px;
+      border: 2px solid var(--cyan);
+      background: linear-gradient(160deg, #0d1a2a, #10121e);
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.45);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .pcard .num { font-size: clamp(2.4rem, 12vw, 3.8rem); font-weight: 800; font-family: 'Courier New', monospace; line-height: 1; }
+    .pcard .suit { position: absolute; top: 6px; left: 9px; font-size: 1rem; }
+    .pcard .suit.b { top: auto; left: auto; bottom: 6px; right: 9px; }
+    .pcard.red { border-color: var(--pink); box-shadow: 0 0 18px rgba(255, 46, 136, 0.45); }
+    .pcard.red .num, .pcard.red .suit { color: var(--pink); text-shadow: 0 0 10px rgba(255, 46, 136, 0.7); }
+    .pcard.black .num, .pcard.black .suit { color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, 0.7); }
+    .pcard.back {
+      border-color: rgba(255, 255, 255, 0.25);
+      box-shadow: none;
+      background:
+        repeating-linear-gradient(45deg, rgba(0, 240, 255, 0.08) 0 8px, transparent 8px 16px),
+        #10121e;
+    }
+    .pcard.back .num { color: rgba(255, 255, 255, 0.35); }
+    .pcard.flip { animation: flip 0.35s ease-out; }
+    @keyframes flip { from { transform: rotateY(90deg); } to { transform: rotateY(0deg); } }
+    .vs { font-size: 1.4rem; color: var(--muted); }
+
+    #message {
+      text-align: center;
+      min-height: 1.4em;
+      font-size: clamp(0.9rem, 3.6vw, 1.05rem);
+      font-weight: 700;
+    }
+    #message.good { color: var(--lime); }
+    #message.bad { color: var(--pink); }
+    #message.gold { color: var(--gold); }
+
+    #timer { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+    #timerBar { height: 100%; width: 0; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+    #timerBar.hurry { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
+
+    /* ---- 選ぶボタン ---- */
+    #choices { display: grid; grid-template-columns: 1fr 0.8fr 1fr; gap: 8px; }
+    .choice {
+      min-height: 56px;
+      border-radius: 14px;
+      border: 2px solid;
+      background: rgba(255, 255, 255, 0.03);
+      color: #fff;
+      font-size: clamp(1rem, 4.4vw, 1.2rem);
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.15;
+    }
+    .choice small { font-size: 0.68rem; font-weight: 400; color: rgba(255, 255, 255, 0.7); }
+    .choice[data-c="hi"] { border-color: var(--lime); color: var(--lime); }
+    .choice[data-c="eq"] { border-color: var(--gold); color: var(--gold); }
+    .choice[data-c="lo"] { border-color: var(--pink); color: var(--pink); }
+    .choice.picked, .choice.picked small { color: #07080d; }
+    .choice.picked[data-c="hi"] { background: var(--lime); box-shadow: 0 0 16px rgba(57, 255, 20, 0.6); }
+    .choice.picked[data-c="eq"] { background: var(--gold); box-shadow: 0 0 16px rgba(255, 230, 0, 0.6); }
+    .choice.picked[data-c="lo"] { background: var(--pink); box-shadow: 0 0 16px rgba(255, 46, 136, 0.6); }
+    .choice:disabled { cursor: default; opacity: 0.35; }
+    .choice.picked:disabled { opacity: 1; }
+    body.spectating #choices { display: none; }
+
+    /* ---- 残りのカード ---- */
+    #left {
+      display: grid;
+      grid-template-columns: repeat(13, minmax(0, 1fr));
+      gap: 3px;
+      background: var(--card);
+      border: 1px solid rgba(0, 240, 255, 0.2);
+      border-radius: 12px;
+      padding: 6px 6px 5px;
+    }
+    .lcell { display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: 6px; padding: 2px 0; }
+    .lcell.cur { background: rgba(0, 240, 255, 0.15); }
+    .lcell .n { font-family: 'Courier New', monospace; font-size: 0.75rem; color: #fff; }
+    .lcell .dots { display: flex; flex-direction: column-reverse; gap: 2px; }
+    .lcell .dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); }
+    .lcell .dot.on { background: var(--cyan); box-shadow: 0 0 4px var(--cyan); }
+    #leftTitle { font-size: 0.7rem; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: -4px; }
+
+    /* ---- プレイヤー ---- */
+    #players {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 5px;
+      max-height: 30vh;
+      overflow-y: auto;
+    }
+    .pl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.8rem;
+      min-width: 0;
+    }
+    .pl.me { border-color: var(--cyan); }
+    .pl.out { opacity: 0.4; }
+    .pl .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pl .lives { color: var(--pink); letter-spacing: -1px; white-space: nowrap; }
+    .pl .state { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
+    .pl .state.ok { color: var(--lime); }
+    .pl .state.ng { color: var(--pink); }
+    .pl .state.gold { color: var(--gold); }
+
+    /* ---- 結果 ---- */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 6, 10, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #overlay[hidden] { display: none; }
+    body.transparent #overlay { background: rgba(5, 6, 10, 0.6); }
+    #resultBox {
+      width: 100%;
+      max-width: 420px;
+      max-height: 100%;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--gold);
+      border-radius: 18px;
+      box-shadow: 0 0 30px rgba(255, 230, 0, 0.25);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #resultBox h2 { text-align: center; color: var(--gold); font-size: 1.3rem; }
+    #resultBox .how { text-align: center; color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
+    .rrow {
+      display: grid;
+      grid-template-columns: 1.8em minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: 0.9rem;
+    }
+    .rrow.top { border: 1px solid var(--gold); box-shadow: 0 0 12px rgba(255, 230, 0, 0.3); }
+    .rrow .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rrow .note { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🃏 ネオン・ハイ＆ロー</h1>
+    <span class="spectator-badge">👀 観戦中</span>
+    <span class="round" id="round">ROUND <b>-</b></span>
+  </header>
+
+  <div id="table">
+    <div class="slot">
+      <div class="label">いまのカード</div>
+      <div class="pcard back" id="curCard"><div class="num">?</div></div>
+    </div>
+    <div class="vs">▶</div>
+    <div class="slot">
+      <div class="label">次のカード</div>
+      <div class="pcard back" id="nextCard"><div class="num">?</div></div>
+    </div>
+  </div>
+
+  <div id="message">カードを配っています…</div>
+  <div id="timer"><div id="timerBar"></div></div>
+
+  <div id="choices">
+    <button class="choice" data-c="hi" type="button">▲ ハイ<small>大きい</small></button>
+    <button class="choice" data-c="eq" type="button">＝ 同じ<small>当てたら勝ち</small></button>
+    <button class="choice" data-c="lo" type="button">▼ ロー<small>小さい</small></button>
+  </div>
+
+  <div>
+    <div id="leftTitle"><span>山札に残っているカード</span><span id="deckCount"></span></div>
+    <div id="left"></div>
+  </div>
+
+  <div id="players"></div>
+
+  <div id="overlay" hidden>
+    <div id="resultBox"></div>
+  </div>
+
+  <!--
+    ひつまぶしSDKを公開URLから読み込む。グローバルの `Hitsumabushi` として利用できる。
+    URLの版を固定しているので、SDKが更新されてもこのゲームの動きは変わらない。
+  -->
+  <script src="https://milightpartner.jp/sdk/0.29.2/hitsumabushi-sdk.js"></script>
+  <script>
+    // ---- ルールの数値 ----
+    const LIVES = 3;
+    const RANKS = 13;              // 1〜13
+    const SUITS = ['♠', '♥', '♦', '♣'];
+    const CHOOSE_MS = 10000;       // 選ぶ時間
+    const GRACE_MS = 700;          // 進行役が締め切るまでの猶予（通信の遅れのぶん）
+    const ALL_IN_MS = 500;         // 全員が選んでから公開するまで
+    const REVEAL_MS = 2800;        // 結果を見せてから次のラウンドへ
+    const RESULT_MS = 3000;        // 決着の表示から報告まで
+    // CPU が選ぶまでの時間
+    const CPU_MIN_MS = 900;
+    const CPU_SPAN_MS = 2200;
+
+    const $ = (id) => document.getElementById(id);
+
+    // ---- 試合の状態（onStartMatch で毎回作り直す） ----
+    // V は進行役が決めて全員に配る「見えている状態」。山札の中身（次のカード）は進行役だけが持つ
+    let S = null;
+    let timers = [];
+    let pending = [];
+
+    function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+    function newState(config) {
+      const players = config.players.map((p) => ({ id: p.id, name: p.name, isCpu: !!p.isCpu }));
+      const me = config.localPlayerId;
+      return {
+        match: config.matchNumber,
+        players,
+        me,
+        canPlay: !Hitsumabushi.isSpectator() && me !== null && players.some((p) => p.id === me),
+        V: null,              // 進行役から届いた状態
+        deadline: 0,          // 自分の画面での締め切り（Date.now）
+        myChoice: null,
+        decided: {},          // id -> true（このラウンドで選び終えた人）
+        // 進行役だけが使う
+        deck: [],
+        choices: {},          // id -> 'hi' | 'lo' | 'eq'
+        masterDeadline: 0,
+        resolving: false,
+      };
+    }
+
+    const nameOf = (id) => (S.players.find((p) => p.id === id) || { name: '?' }).name;
+    const aliveIds = (lives) => S.players.map((p) => p.id).filter((id) => lives[id] > 0);
+
+    // ---- 山札（進行役だけ） ----
+    function freshDeck(exclude) {
+      const deck = [];
+      for (let n = 1; n <= RANKS; n++) {
+        for (let s = 0; s < SUITS.length; s++) {
+          if (exclude && exclude.n === n && exclude.s === s) continue;
+          deck.push({ n, s });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function leftCounts(deck) {
+      const left = Array(RANKS + 1).fill(0);
+      deck.forEach((c) => { left[c.n]++; });
+      return left;
+    }
+
+    /**
+     * 1ラウンドの判定。全員の画面で同じ結果になるよう、進行役だけが計算して配る。
+     * 戻り値の res は id -> 'safe'（当たり）/ 'miss'（外れ）/ 'timeout'（選ばなかった）/
+     * 'eqhit'（同じを的中）/ 'knocked'（ほかの人が同じを当てて脱落）
+     */
+    function judge(cur, next, choices, lives) {
+      const alive = aliveIds(lives);
+      const res = {};
+      const after = Object.assign({}, lives);
+      const eqHit = next === cur ? alive.filter((id) => choices[id] === 'eq') : [];
+      if (eqHit.length > 0) {
+        alive.forEach((id) => {
+          if (eqHit.includes(id)) res[id] = 'eqhit';
+          else { res[id] = 'knocked'; after[id] = 0; }
+        });
+        return { res, lives: after, revived: false, winner: eqHit.length === 1 ? eqHit[0] : null, byEq: true };
+      }
+      alive.forEach((id) => {
+        const c = choices[id];
+        let ok;
+        if (!c || c === 'eq') ok = false;
+        else if (next === cur) ok = true;   // 同じ数字なら、ハイ・ローはどちらもセーフ
+        else ok = c === 'hi' ? next > cur : next < cur;
+        res[id] = ok ? 'safe' : (c ? 'miss' : 'timeout');
+        if (!ok) after[id]--;
+      });
+      const survivors = alive.filter((id) => after[id] > 0);
+      // 残っている全員が同時にライフ0になるときは、そのラウンドはライフが減らない
+      if (survivors.length === 0) return { res, lives: Object.assign({}, lives), revived: true, winner: null, byEq: false };
+      return { res, lives: after, revived: false, winner: survivors.length === 1 ? survivors[0] : null, byEq: false };
+    }
+
+    // ---- 進行役：ラウンドの進行 ----
+    function publish(V) {
+      Hitsumabushi.sendGameData({ t: 'st', m: S.match, v: V });
+      Hitsumabushi.setMatchState(V);
+      applyState(V);
+    }
+
+    function startRound(round, card, lives, outAt) {
+      let shuffled = false;
+      if (S.deck.length === 0) { S.deck = freshDeck(card); shuffled = true; }
+      S.choices = {};
+      S.resolving = false;
+      S.masterDeadline = Date.now() + CHOOSE_MS + GRACE_MS;
+      publish({
+        r: round, phase: 'choose', card, next: null, lives, outAt,
+        left: leftCounts(S.deck), deck: S.deck.length, shuffled,
+        decided: [], remainMs: CHOOSE_MS,
+      });
+      planCpu();
+    }
+
+    function masterChoose(id, c) {
+      const V = S.V;
+      if (!V || V.phase !== 'choose' || S.resolving) return;
+      if (!(V.lives[id] > 0) || S.choices[id]) return;
+      S.choices[id] = c;
+      const decided = Object.keys(S.choices);
+      Hitsumabushi.setMatchState(Object.assign({}, V, { decided, remainMs: Math.max(0, S.masterDeadline - GRACE_MS - Date.now()) }));
+      if (aliveIds(V.lives).every((x) => S.choices[x])) {
+        S.resolving = true;
+        later(ALL_IN_MS, resolveRound);
+      }
+    }
+
+    function resolveRound() {
+      const V = S.V;
+      if (!V || V.phase !== 'choose' || Hitsumabushi.phase !== 'playing') return;
+      S.resolving = true;
+      const next = S.deck.pop();
+      const j = judge(V.card.n, next.n, S.choices, V.lives);
+      const outAt = Object.assign({}, V.outAt);
+      aliveIds(V.lives).forEach((id) => { if (!(j.lives[id] > 0)) outAt[id] = V.r; });
+      const choices = {};
+      aliveIds(V.lives).forEach((id) => { choices[id] = S.choices[id] || null; });
+      publish({
+        r: V.r, phase: j.winner ? 'over' : 'reveal', card: V.card, next, lives: j.lives, outAt,
+        left: leftCounts(S.deck), deck: S.deck.length, shuffled: false,
+        choices, res: j.res, revived: j.revived, winner: j.winner, byEq: j.byEq,
+      });
+      if (j.winner) {
+        const winner = j.winner;
+        later(RESULT_MS, () => {
+          if (Hitsumabushi.phase === 'playing') Hitsumabushi.sendGameOver({ winnerPlayerId: winner });
+        });
+      } else {
+        later(REVEAL_MS, () => startRound(V.r + 1, next, j.lives, outAt));
+      }
+    }
+
+    // ---- 進行役：CPU ----
+    // CPU は全員に見えている情報（いまのカードと残りのカード）だけで選ぶ
+    function cpuPick(id, V) {
+      const cur = V.card.n;
+      const left = V.left;
+      const total = left.reduce((a, x) => a + x, 0);
+      let hi = 0;
+      let lo = 0;
+      for (let n = 1; n <= RANKS; n++) {
+        if (n > cur) hi += left[n];
+        if (n < cur) lo += left[n];
+      }
+      const pEq = left[cur] / total;
+      const mine = V.lives[id];
+      const best = Math.max(...aliveIds(V.lives).filter((x) => x !== id).map((x) => V.lives[x]));
+      // 自分だけライフが少ないときは、ときどき「同じ」に賭ける
+      if (mine === 1 && best > 1 && pEq >= 0.06 && Math.random() < 0.35) return 'eq';
+      if (pEq >= 0.3 && Math.random() < 0.5) return 'eq';
+      if (hi === lo) return Math.random() < 0.5 ? 'hi' : 'lo';
+      const sure = hi > lo ? 'hi' : 'lo';
+      // たまに人間らしく逆を選ぶ（五分五分に近いときだけ）
+      if (Math.abs(hi - lo) / (hi + lo) < 0.2 && Math.random() < 0.25) return sure === 'hi' ? 'lo' : 'hi';
+      return sure;
+    }
+
+    function planCpu() {
+      const V = S.V;
+      S.players.filter((p) => p.isCpu && V.lives[p.id] > 0).forEach((p) => {
+        const round = V.r;
+        later(CPU_MIN_MS + Math.random() * CPU_SPAN_MS, () => {
+          if (!S.V || S.V.r !== round || S.V.phase !== 'choose') return;
+          const c = cpuPick(p.id, S.V);
+          Hitsumabushi.sendGameDataAs(p.id, { t: 'c', m: S.match, r: round, c });
+          markDecided(p.id);
+          masterChoose(p.id, c);
+        });
+      });
+    }
+
+    // ---- 全員：自分の選択と受信 ----
+    function choose(c) {
+      if (!S || !S.canPlay || Hitsumabushi.phase !== 'playing') return;
+      const V = S.V;
+      if (!V || V.phase !== 'choose' || S.myChoice || !(V.lives[S.me] > 0)) return;
+      if (Date.now() > S.deadline) return;
+      S.myChoice = c;
+      Hitsumabushi.sendGameData({ t: 'c', m: S.match, r: V.r, c });
+      markDecided(S.me);
+      if (Hitsumabushi.isGameMaster()) masterChoose(S.me, c);
+      render();
+    }
+
+    function markDecided(id) {
+      S.decided[id] = true;
+      renderPlayers();
+    }
+
+    function applyPacket(p, senderId) {
+      if (p.t === 'c') {
+        if (!S.players.some((x) => x.id === senderId)) return;
+        if (!S.V || p.r !== S.V.r || !['hi', 'lo', 'eq'].includes(p.c)) return;
+        markDecided(senderId);
+        if (Hitsumabushi.isGameMaster()) masterChoose(senderId, p.c);
+      } else if (p.t === 'st' && p.v) {
+        applyState(p.v);
+      }
+    }
+
+    // 進行役が配った状態を画面に反映する（進行役自身も同じ関数を通る）
+    function applyState(V) {
+      const newRound = !S.V || S.V.r !== V.r || S.V.phase !== V.phase;
+      const prev = S.V;
+      S.V = V;
+      if (V.phase === 'choose' && (!prev || prev.r !== V.r)) {
+        S.myChoice = null;
+        S.decided = {};
+        (V.decided || []).forEach((id) => { S.decided[id] = true; });
+        S.deadline = Date.now() + (V.remainMs ?? CHOOSE_MS);
+      }
+      render(newRound);
+      if (V.phase === 'over') showResult();
+    }
+
+    // ---- 描画 ----
+    function setCard(el, card, flip) {
+      el.className = 'pcard';
+      el.textContent = '';
+      if (!card) {
+        el.classList.add('back');
+        const d = document.createElement('div');
+        d.className = 'num';
+        d.textContent = '?';
+        el.append(d);
+        return;
+      }
+      el.classList.add(card.s === 1 || card.s === 2 ? 'red' : 'black');
+      if (flip) el.classList.add('flip');
+      el.dataset.n = String(card.n);
+      const a = document.createElement('div'); a.className = 'suit'; a.textContent = SUITS[card.s];
+      const b = document.createElement('div'); b.className = 'suit b'; b.textContent = SUITS[card.s];
+      const n = document.createElement('div'); n.className = 'num'; n.textContent = String(card.n);
+      el.append(a, n, b);
+    }
+
+    function setMessage(text, cls) {
+      const m = $('message');
+      m.textContent = text;
+      m.className = cls || '';
+    }
+
+    const CHOICE_LABEL = { hi: '▲ハイ', lo: '▼ロー', eq: '＝同じ' };
+
+    function render(flip) {
+      if (!S) return;
+      const V = S.V;
+      if (!V) {
+        setCard($('curCard'), null);
+        setCard($('nextCard'), null);
+        setMessage('カードを配っています…');
+        renderChoices();
+        renderLeft();
+        renderPlayers();
+        return;
+      }
+      $('round').innerHTML = 'ROUND <b>' + V.r + '</b>';
+      setCard($('curCard'), V.card, false);
+      setCard($('nextCard'), V.phase === 'choose' ? null : V.next, flip && V.phase !== 'choose');
+
+      const alive = S.canPlay && V.lives[S.me] > 0;
+      if (V.phase === 'choose') {
+        if (V.shuffled) setMessage('山札を切り直しました。次は大きい？小さい？', 'gold');
+        else if (!S.canPlay) setMessage('みんなが選んでいます');
+        else if (!alive) setMessage('脱落… みんなの勝負を見守ろう');
+        else if (S.myChoice) setMessage(CHOICE_LABEL[S.myChoice] + ' で決定！ ほかの人を待っています');
+        else setMessage('次のカードは ' + V.card.n + ' より大きい？小さい？');
+      } else {
+        const r = S.canPlay && V.res ? V.res[S.me] : null;
+        if (V.phase === 'over' && V.winner) {
+          setMessage(V.byEq ? '＝ 同じ！ ' + nameOf(V.winner) + ' の一人勝ち！' : nameOf(V.winner) + ' が最後まで残った！', 'gold');
+        } else if (V.revived) setMessage('全員外れ！ このラウンドはライフが減りません', 'gold');
+        else if (V.byEq) setMessage('＝ 同じを当てた人だけが勝ち残り！', 'gold');
+        else if (r === 'safe') setMessage('セーフ！', 'good');
+        else if (r === 'miss' || r === 'timeout') setMessage(V.lives[S.me] > 0 ? (r === 'timeout' ? '時間切れ… ライフ -1' : 'はずれ… ライフ -1') : '脱落…', 'bad');
+        else setMessage('次のカードは ' + V.next.n);
+      }
+      renderChoices();
+      renderLeft();
+      renderPlayers();
+      renderTimer();
+    }
+
+    function renderChoices() {
+      const V = S.V;
+      const open = !!V && V.phase === 'choose' && S.canPlay && V.lives[S.me] > 0 && !S.myChoice && Date.now() <= S.deadline;
+      document.querySelectorAll('.choice').forEach((b) => {
+        b.disabled = !open;
+        b.classList.toggle('picked', S.myChoice === b.dataset.c);
+      });
+    }
+
+    function renderLeft() {
+      const box = $('left');
+      box.textContent = '';
+      const V = S.V;
+      for (let n = 1; n <= RANKS; n++) {
+        const cell = document.createElement('div');
+        cell.className = 'lcell' + (V && V.card.n === n ? ' cur' : '');
+        cell.dataset.n = String(n);
+        const num = document.createElement('div');
+        num.className = 'n';
+        num.textContent = String(n);
+        const dots = document.createElement('div');
+        dots.className = 'dots';
+        const k = V ? V.left[n] : 0;
+        for (let i = 0; i < SUITS.length; i++) {
+          const d = document.createElement('div');
+          d.className = 'dot' + (i < k ? ' on' : '');
+          dots.append(d);
+        }
+        cell.append(num, dots);
+        box.append(cell);
+      }
+      $('deckCount').textContent = V ? '残り ' + V.deck + ' 枚' : '';
+    }
+
+    function renderPlayers() {
+      const box = $('players');
+      box.textContent = '';
+      const V = S.V;
+      S.players.forEach((p) => {
+        const lives = V ? V.lives[p.id] : LIVES;
+        const row = document.createElement('div');
+        row.className = 'pl' + (p.id === S.me ? ' me' : '') + (lives > 0 ? '' : ' out');
+        row.dataset.player = p.id;
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = p.name + (p.isCpu ? ' 🤖' : '') + (p.id === S.me ? '（あなた）' : '');
+        const hearts = document.createElement('div');
+        hearts.className = 'lives';
+        hearts.textContent = lives > 0 ? '♥'.repeat(lives) : '';
+        const st = document.createElement('div');
+        st.className = 'state';
+        if (V) {
+          const wasAlive = V.phase === 'choose' ? lives > 0 : V.res && V.res[p.id];
+          if (V.phase === 'choose') {
+            if (lives > 0) st.textContent = S.decided[p.id] ? '決定' : '考え中…';
+            else st.textContent = '脱落';
+          } else if (wasAlive) {
+            const r = V.res[p.id];
+            const c = V.choices[p.id];
+            st.textContent = (c ? CHOICE_LABEL[c] : '時間切れ') + ' ' + ({ safe: '○', miss: '×', timeout: '×', eqhit: '◎', knocked: '×' })[r];
+            st.classList.add(r === 'safe' ? 'ok' : r === 'eqhit' ? 'gold' : 'ng');
+          } else st.textContent = '脱落';
+        }
+        row.append(name, hearts, st);
+        box.append(row);
+      });
+    }
+
+    function renderTimer() {
+      const bar = $('timerBar');
+      const V = S && S.V;
+      if (!V || V.phase !== 'choose') { bar.style.width = '0'; return; }
+      const rest = Math.max(0, S.deadline - Date.now());
+      bar.style.width = (rest / CHOOSE_MS * 100).toFixed(1) + '%';
+      bar.classList.toggle('hurry', rest < 3000);
+    }
+
+    function showResult() {
+      const V = S.V;
+      const box = $('resultBox');
+      box.textContent = '';
+      const h = document.createElement('h2');
+      h.textContent = '🏆 ' + nameOf(V.winner) + ' の勝ち！';
+      const how = document.createElement('div');
+      how.className = 'how';
+      how.textContent = V.byEq ? '「同じ」を当てて一人勝ち' : '最後の1人まで勝ち残り';
+      box.append(h, how);
+      // 勝者のあとは、長く残った順（同じラウンドで脱落した人は席順）
+      const ids = S.players.map((p) => p.id);
+      const order = ids.slice().sort((a, b) =>
+        (a === V.winner ? -1 : 0) - (b === V.winner ? -1 : 0) ||
+        ((V.outAt[b] ?? Infinity) - (V.outAt[a] ?? Infinity)) ||
+        (ids.indexOf(a) - ids.indexOf(b)));
+      order.forEach((id, i) => {
+        const row = document.createElement('div');
+        row.className = 'rrow' + (id === V.winner ? ' top' : '');
+        row.dataset.player = id;
+        const mark = document.createElement('div');
+        mark.textContent = id === V.winner ? '👑' : '';
+        const who = document.createElement('div');
+        who.className = 'who';
+        who.textContent = nameOf(id) + (id === S.me ? '（あなた）' : '');
+        const note = document.createElement('div');
+        note.className = 'note';
+        note.textContent = id === V.winner ? '♥'.repeat(Math.max(0, V.lives[id])) : 'ROUND ' + V.outAt[id] + ' で脱落';
+        row.append(mark, who, note);
+        box.append(row);
+      });
+      $('overlay').hidden = false;
+    }
+
+    Hitsumabushi.init({
+      onCreateMatch: () => {
+        document.querySelectorAll('.choice').forEach((b) => {
+          b.addEventListener('click', () => choose(b.dataset.c));
+        });
+        document.addEventListener('keydown', (e) => {
+          const map = { ArrowUp: 'hi', ArrowDown: 'lo', '=': 'eq' };
+          if (map[e.key] && !e.repeat) { e.preventDefault(); choose(map[e.key]); }
+        });
+        // 時間の進行。描画が止まる裏のタブでも締め切れるよう、タイマーで見る
+        setInterval(() => {
+          if (!S || !S.V || Hitsumabushi.phase !== 'playing') return;
+          renderTimer();
+          if (S.V.phase === 'choose') {
+            if (Date.now() > S.deadline) renderChoices();
+            if (Hitsumabushi.isGameMaster() && !S.resolving && Date.now() >= S.masterDeadline) resolveRound();
+          }
+        }, 100);
+      },
+
+      // 毎試合（リマッチ含む）の開始時。試合の状態・タイマー・表示はすべてここで作り直す
+      onStartMatch: (config) => {
+        clearTimers();
+        S = newState(config);
+        document.body.classList.toggle('spectating', !S.canPlay);
+        document.body.classList.toggle('transparent', !!config.isObsMode);
+        $('overlay').hidden = true;
+        $('resultBox').textContent = '';
+        render();
+        if (Hitsumabushi.isGameMaster()) {
+          S.deck = freshDeck(null);
+          const first = S.deck.pop();
+          const lives = {};
+          S.players.forEach((p) => { lives[p.id] = LIVES; });
+          startRound(1, first, lives, {});
+        }
+        const queued = pending.filter((q) => q.p.m === S.match);
+        pending = pending.filter((q) => q.p.m > S.match);
+        queued.forEach((q) => applyPacket(q.p, q.senderId));
+      },
+
+      // 途中から参加したとき（観戦者・再接続）
+      onMatchState: (state) => {
+        if (state && typeof state.r === 'number') applyState(state);
+      },
+
+      onObsModeChange: (isObs) => {
+        document.body.classList.toggle('transparent', !!isObs);
+      },
+
+      onGameData: (p, senderId) => {
+        if (Hitsumabushi.phase === 'over') return;
+        if (!p || typeof p.m !== 'number') return;
+        if (!S || p.m > S.match) { pending.push({ p, senderId }); return; }
+        if (p.m < S.match) return; // 前の試合の残り
+        applyPacket(p, senderId);
+      },
+    });
+  </script>
+</body>
+</html>
