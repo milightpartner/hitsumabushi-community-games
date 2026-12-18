@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>ネオン・ラストフロア</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      background-color: #0a0b10;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    body.transparent { background-color: transparent !important; }
+    :root:has(body.transparent) { background-color: transparent !important; }
+
+    #app {
+      width: 100%;
+      max-width: 820px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .card {
+      background: rgba(22, 26, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      border-radius: 12px;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.15);
+    }
+
+    /* 上部HUD: 状況と残り時間 */
+    .hud { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; min-height: 52px; }
+    .hud-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .hud-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .hud-title { color: #00f0ff; font-weight: bold; font-size: 0.75rem; letter-spacing: 1px; white-space: nowrap; }
+    .prompt { flex: 1; min-width: 0; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .timer-bar { height: 8px; border-radius: 4px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+    .timer-fill { height: 100%; width: 0; background: #39ff14; }
+    .timer-fill.low { background: #ff3b5c; }
+    .sec { width: 1.4em; text-align: center; font-size: 1.7rem; font-weight: bold; color: #39ff14; font-variant-numeric: tabular-nums; }
+    .sec.low { color: #ff3b5c; }
+    .spectator-badge {
+      display: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid #ffe600;
+      color: #ffe600;
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+    body.spectating .spectator-badge { display: inline-block; }
+    .mute-btn {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 240, 255, 0.4);
+      background: rgba(0, 240, 255, 0.08);
+      color: #fff;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+
+    /* 参加者 */
+    .roster { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip {
+      flex: 1 1 22%;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(22, 26, 42, 0.85);
+      font-size: 0.8rem;
+    }
+    .chip .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .chip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip .time { font-size: 0.7rem; color: #cbd5e1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .chip .state { font-size: 0.7rem; color: #94a3b8; white-space: nowrap; }
+    .chip.picked { border-color: #39ff14; }
+    .chip.picked .state { color: #39ff14; font-weight: bold; }
+    .chip.out { opacity: 0.45; }
+    .chip.winner { opacity: 1; border-color: #ffe600; background: rgba(255, 230, 0, 0.12); }
+    .chip.winner .state { color: #ffe600; font-weight: bold; }
+
+    /* 盤 */
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-top: 38px;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .banner {
+      position: absolute;
+      top: 5px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 96%;
+      padding: 3px 14px;
+      border-radius: 999px;
+      background: rgba(10, 11, 16, 0.8);
+      border: 1px solid rgba(0, 240, 255, 0.5);
+      font-weight: bold;
+      font-size: 0.95rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .banner:empty { display: none; }
+    .banner.alert { border-color: #ff3b5c; color: #ff8a9c; }
+    .board { position: relative; flex-shrink: 0; width: 300px; height: 300px; }
+    .tile {
+      position: absolute;
+      border-radius: 12%;
+      background: linear-gradient(160deg, #2b3c7c, #1b2450);
+      border: 1px solid rgba(0, 240, 255, 0.55);
+      box-shadow: 0 5px 0 #10163a, 0 0 10px rgba(0, 240, 255, 0.18);
+    }
+    /* 人が乗っている床は、次に必ず抜ける */
+    .tile.cracked {
+      background:
+        linear-gradient(62deg, transparent 47%, rgba(255, 138, 0, 0.9) 48% 50%, transparent 51%),
+        linear-gradient(118deg, transparent 56%, rgba(255, 138, 0, 0.8) 57% 59%, transparent 60%),
+        linear-gradient(160deg, #4a3042, #2b1d33);
+      border-color: rgba(255, 138, 0, 0.8);
+    }
+    .tile.option { border: 2px solid #39ff14; box-shadow: 0 5px 0 #10163a, 0 0 16px rgba(57, 255, 20, 0.5); cursor: pointer; }
+    .tile.chosen { background: linear-gradient(160deg, #39ff14, #1b8a0c); }
+    .tile .arrow {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.4em;
+      font-weight: bold;
+      color: rgba(57, 255, 20, 0.85);
+      pointer-events: none;
+    }
+    .tile.chosen .arrow { color: #07210a; }
+    .tile.gone {
+      background: #05060a;
+      border: 1px dashed rgba(148, 163, 184, 0.2);
+      box-shadow: inset 0 5px 14px #000;
+    }
+    .tile.falling { animation: tile-fall 0.55s 0.35s ease-in both; }
+    @keyframes tile-fall {
+      0% { background: #ff8a00; transform: none; }
+      30% { transform: translateX(3%) rotate(2deg); }
+      100% { background: #05060a; transform: scale(0.35) rotate(14deg); opacity: 0; }
+    }
+
+    /* プレイヤー */
+    .token {
+      position: absolute;
+      transition: left 0.4s ease-in-out, top 0.4s ease-in-out;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .token.me { z-index: 3; }
+    .token svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 0 6px currentColor); }
+    .token .label {
+      position: absolute;
+      left: 50%;
+      top: 88%;
+      transform: translateX(-50%);
+      max-width: 132%;
+      padding: 0 3px;
+      border-radius: 4px;
+      background: rgba(10, 11, 16, 0.8);
+      color: #fff;
+      font-size: clamp(8px, 0.17em, 13px);
+      line-height: 1.25;
+      font-weight: bold;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .token.me .label { background: #fff; color: #0a0b10; }
+    .token.fallen { animation: token-fall 0.7s 0.5s ease-in both; }
+    .token.hidden { display: none; }
+    @keyframes token-fall {
+      0% { transform: none; opacity: 1; }
+      25% { transform: translateY(-14%) rotate(-8deg); opacity: 1; }
+      100% { transform: scale(0.05) rotate(260deg); opacity: 0; }
+    }
+
+    /* 最終結果 */
+    .ranking { flex-shrink: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+    .ranking.hidden { display: none; }
+    .rank-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; min-width: 0; }
+    .rank-row .pos { width: 2.4em; color: #94a3b8; font-weight: bold; flex-shrink: 0; }
+    .rank-row .name { flex: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rank-row .detail { color: #94a3b8; font-size: 0.75rem; white-space: nowrap; }
+    .rank-row.first .pos, .rank-row.first .detail { color: #ffe600; }
+    .rank-note { font-size: 0.7rem; color: #94a3b8; }
+
+    /* 横長の画面で人数が多いときは2列にして、盤の高さを残す */
+    @media (min-width: 641px) {
+      .ranking.wide { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-template-columns: 1fr 1fr; column-gap: 24px; }
+      .ranking.wide.hidden { display: none; }
+      .ranking.wide .rank-note { grid-row: 5; grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 640px), (max-height: 560px) {
+      .hud-title { display: none; }
+      .prompt { font-size: 0.9rem; }
+      .chip { flex-basis: 40%; padding: 3px 6px; }
+      .banner { font-size: 0.82rem; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="hud card">
+      <div class="hud-main">
+        <div class="hud-row">
+          <span class="hud-title">LAST FLOOR</span>
+          <span class="prompt" id="prompt">接続中...</span>
+          <span class="spectator-badge">👀 観戦中</span>
+        </div>
+        <div class="timer-bar"><div class="timer-fill" id="timerFill"></div></div>
+      </div>
+      <span class="sec" id="sec"></span>
+      <button class="mute-btn" id="muteBtn" aria-label="音のオン・オフ">🔊</button>
+    </div>
+    <div class="roster" id="roster"></div>
+    <div class="stage card" id="stage">
+      <div class="banner" id="banner"></div>
+      <div class="board" id="board"></div>
+    </div>
+    <div class="ranking card hidden" id="ranking"></div>
+  </div>
+
+  <script src="https://milightpartner.jp/sdk/0.29.2/hitsumabushi-sdk.js"></script>
+  <script>
+    // ---------- ルール ----------
+    var INTRO_MS = 4000;        // 盤を見せてから、最初に選べるようになるまで
+    var PICK_MS = 5000;         // 行き先を選ぶ時間。全員が選び終えても短くしない（見逃す人を出さないため）
+    // 進行役が、締め切り間際の選択が届くのを待つ猶予。選べる時間は増えない（各自の画面は5秒で締め切る）
+    var GRACE_MS = 600;
+    var MOVE_MS = 1700;         // 一斉に動いて、落ちるのを見せる時間
+    var OVER_MS = 3500;         // 決着を見せてから結果を報告するまで
+    var HOLES = 3;              // 最初から抜けている床の数
+
+    // 上・右・下・左
+    var DIRS = [{ r: -1, c: 0, mark: '↑' }, { r: 0, c: 1, mark: '→' }, { r: 1, c: 0, mark: '↓' }, { r: 0, c: -1, mark: '←' }];
+
+    // 人数が多いほど盤を広くする（6×6 に8人だと、4回ほどで床が無くなる）
+    function boardSize(n) { return n <= 4 ? 6 : n <= 6 ? 7 : 8; }
+
+    // ---------- 盤の規則（どれも state を受け取るだけの関数） ----------
+    // state: { size, n, gone: '0101…'（'1' は抜けた床）, pos: { id: マス }, ms: { id: 選ぶのにかかった合計 }, fell: [{ id, step, n, why }] }
+    function neighbor(size, cell, dir) {
+      var r = Math.floor(cell / size) + DIRS[dir].r, c = (cell % size) + DIRS[dir].c;
+      return r < 0 || c < 0 || r >= size || c >= size ? -1 : r * size + c;
+    }
+
+    function hasFallen(state, id) { return state.fell.some(function (f) { return f.id === id; }); }
+    function aliveIds(state) { return Object.keys(state.pos).filter(function (id) { return !hasFallen(state, id); }); }
+
+    // 人が乗っている床は、全員が一斉に動くと必ず抜ける。だから穴と同じで、次の行き先には選べない。
+    function canEnter(state, cell) {
+      return cell !== -1 && state.gone[cell] !== '1'
+        && !aliveIds(state).some(function (id) { return state.pos[id] === cell; });
+    }
+
+    function openDirs(state, id) {
+      return [0, 1, 2, 3].filter(function (d) { return canEnter(state, neighbor(state.size, state.pos[id], d)); });
+    }
+
+    function aliveUnits(state) {
+      return units.filter(function (u) { return unitInfo[u].members.some(function (id) { return !hasFallen(state, id); }); });
+    }
+
+    // 1回ぶんの判定。picks は { id: { d: 向き, ms: かかった時間 } }。
+    // 1) 選ばなかった人が落ちる → 2) 選んだ人が動く → 3) 行き先がなくなった人が落ちる。
+    // 2) の時点で残りが1人（1チーム）なら決着なので、3) は行わない。
+    function resolveRound(state, picks) {
+      var gone = state.gone.split('');
+      var next = { size: state.size, n: state.n, gone: '', pos: {}, ms: {}, fell: state.fell.slice() };
+      Object.keys(state.pos).forEach(function (id) { next.pos[id] = state.pos[id]; next.ms[id] = state.ms[id]; });
+      aliveIds(state).forEach(function (id) {
+        gone[state.pos[id]] = '1';
+        var p = picks[id];
+        if (p && openDirs(state, id).indexOf(p.d) !== -1) {
+          next.pos[id] = neighbor(state.size, state.pos[id], p.d);
+          next.ms[id] += p.ms;
+        } else {
+          next.ms[id] += PICK_MS;
+          next.fell.push({ id: id, step: state.n * 2, n: state.n, why: 'late' });
+        }
+      });
+      next.gone = gone.join('');
+      if (aliveUnits(next).length <= 1) return next;
+
+      var stuck = aliveIds(next).filter(function (id) { return !openDirs(next, id).length; });
+      stuck.forEach(function (id) {
+        gone[next.pos[id]] = '1';
+        next.fell.push({ id: id, step: state.n * 2 + 1, n: state.n, why: 'stuck' });
+      });
+      next.gone = gone.join('');
+      return next;
+    }
+
+    // 順位。最後まで残った人（チーム）、落ちたのが遅い順。同時に落ちたら、選ぶのにかかった合計時間が短い順。
+    // ポータルへは順位を1列でしか報告できない（途中の同着を表せない）ので、時間で必ず順を付ける。
+    // チームは、いちばん長く残ったメンバーの記録で比べる。合計時間まで同じになるのは、誰も一度も選ばなかった
+    // ときくらいなので、そのときは席の順とする。
+    function unitRecord(state, u) {
+      return unitInfo[u].members.map(function (id) {
+        var f = state.fell.filter(function (x) { return x.id === id; })[0];
+        return { id: id, step: f ? f.step : Infinity, n: f ? f.n : null, why: f ? f.why : null, ms: state.ms[id] };
+      }).sort(compareRecord)[0];
+    }
+    function compareRecord(a, b) {
+      if (a.step !== b.step) return a.step > b.step ? -1 : 1;
+      return a.ms - b.ms;
+    }
+    function rankUnits(state) {
+      return units.slice().sort(function (a, b) {
+        return compareRecord(unitRecord(state, a), unitRecord(state, b)) || units.indexOf(a) - units.indexOf(b);
+      });
+    }
+
+    // ---------- 最初の盤（連戦IDと試合番号から作るので、全員が同じものを計算する） ----------
+    function makeRng(text) {
+      var h = 2166136261;
+      for (var i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return function () {
+        h = (h + 0x6D2B79F5) | 0;
+        var t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // 穴3つと開始位置を乱数で決める。運だけで負けないよう、次を満たすまで引き直す。
+    // ・床が穴で分断されていない　・開始位置は隣り合わない　・全員が最初に2方向以上へ動ける
+    function makeStart(ids, seedText) {
+      var size = boardSize(ids.length), total = size * size, rng = makeRng(seedText);
+      for (var tries = 0; tries < 5000; tries++) {
+        var cells = [];
+        for (var i = 0; i < total; i++) cells.push(i);
+        for (var j = total - 1; j > 0; j--) {
+          var k = Math.floor(rng() * (j + 1)), tmp = cells[j];
+          cells[j] = cells[k];
+          cells[k] = tmp;
+        }
+        var gone = new Array(total).fill('0');
+        cells.slice(0, HOLES).forEach(function (c) { gone[c] = '1'; });
+        var state = { size: size, n: 1, gone: gone.join(''), pos: {}, ms: {}, fell: [] };
+        ids.forEach(function (id, n) { state.pos[id] = cells[HOLES + n]; state.ms[id] = 0; });
+        if (isFairStart(state, ids)) return state;
+      }
+      throw new Error('[neon-last-floor] 条件を満たす最初の盤を作れませんでした: ' + seedText);
+    }
+
+    function isFairStart(state, ids) {
+      var floor = state.gone.split('').filter(function (g) { return g === '0'; }).length;
+      if (reach(state, state.pos[ids[0]], false) !== floor) return false;
+      return ids.every(function (id) {
+        var near = [0, 1, 2, 3].map(function (d) { return neighbor(state.size, state.pos[id], d); });
+        if (ids.some(function (o) { return near.indexOf(state.pos[o]) !== -1; })) return false;
+        return openDirs(state, id).length >= 2;
+      });
+    }
+
+    // cell から歩いて届く床の数。avoidPlayers なら、人が乗っている床（次に抜ける）は通れないものとする
+    function reach(state, cell, avoidPlayers) {
+      var seen = {}, stack = [cell], count = 0;
+      seen[cell] = true;
+      while (stack.length) {
+        var at = stack.pop();
+        count++;
+        for (var d = 0; d < 4; d++) {
+          var to = neighbor(state.size, at, d);
+          if (to === -1 || seen[to] || state.gone[to] === '1') continue;
+          if (avoidPlayers && !canEnter(state, to)) continue;
+          seen[to] = true;
+          stack.push(to);
+        }
+      }
+      return count;
+    }
+
+    // ---------- 試合の状態 ----------
+    var config = null;
+    var myId = null;
+    var isPlayer = false;
+    var teamMode = false;
+    var players = {};           // id -> { name, unit, isCpu }
+    var units = [];             // 勝ち負けの単位（個人戦はプレイヤーID、チーム戦は teamId）。席の順
+    var unitInfo = {};          // unit -> { name, color, members }
+
+    var view = null;            // 今の場面 { ph: 'intro'|'pick'|'move'|'over', state, prev, res }
+    var phaseEnds = 0;          // 場面の終わり（このクライアントの時計）
+    var picked = {};            // この回に選び終えた人
+    var myPick = null;          // 自分の選択 { n, d, ms }
+    var lastBeepSec = -1;
+    var gm = null;              // 進行役だけ: { picks, cpuAt, overSent }
+    var ticker = null;
+
+    var PALETTE = ['#00f0ff', '#ff5fb0', '#ffe600', '#39ff14', '#b98aff', '#ff8a00', '#5aa0ff', '#ffffff'];
+
+    function nameOf(id) { return id === myId ? 'あなた' : players[id].name; }
+    function unitName(u) { return teamMode ? unitInfo[u].name : nameOf(u); }
+    function colorOf(id) { return unitInfo[players[id].unit].color; }
+    function iAmAlive() { return isPlayer && !hasFallen(view.state, myId); }
+
+    // ---------- 進行役 ----------
+    // 場面を切り替えて、全員に配る。途中参加者にも同じものを渡す。
+    function gmShow(ph, state, prev, ms) {
+      var res = ph === 'over' ? rankUnits(state) : null;
+      var packet = { type: 'S', ph: ph, state: state, prev: prev, left: ms, endsWall: Date.now() + ms, res: res };
+      Hitsumabushi.sendGameData(packet);
+      Hitsumabushi.setMatchState(packet);
+      applyScene(packet, ms);
+    }
+
+    function gmStartPick(state) {
+      gm.picks = {};
+      gm.cpuAt = {};
+      aliveIds(state).forEach(function (id) {
+        if (players[id].isCpu) gm.cpuAt[id] = Math.round(500 + Math.random() * 3200);
+      });
+      gmShow('pick', state, null, PICK_MS);
+    }
+
+    function gmTick(now) {
+      if (view.ph === 'intro' && now >= phaseEnds) {
+        gmStartPick(view.state);
+      } else if (view.ph === 'pick') {
+        Object.keys(gm.cpuAt).forEach(function (id) {
+          var ms = gm.cpuAt[id];
+          if (now < phaseEnds - PICK_MS + ms) return;
+          delete gm.cpuAt[id];
+          var pick = { type: 'PICK', id: id, n: view.state.n, d: cpuChoose(view.state, id), ms: ms };
+          Hitsumabushi.sendGameData(pick);
+          recordPick(id, pick);
+        });
+        if (now >= phaseEnds + GRACE_MS) {
+          var next = resolveRound(view.state, gm.picks);
+          gmShow('move', next, view.state, MOVE_MS);
+        }
+      } else if (view.ph === 'move' && now >= phaseEnds) {
+        if (aliveUnits(view.state).length <= 1) {
+          gmShow('over', view.state, null, OVER_MS);
+        } else {
+          var s = JSON.parse(JSON.stringify(view.state));
+          s.n++;
+          gmStartPick(s);
+        }
+      } else if (view.ph === 'over' && now >= phaseEnds && !gm.overSent) {
+        gm.overSent = true;
+        if (teamMode) Hitsumabushi.sendGameOver({ winnerTeamId: view.res[0], rankings: view.res });
+        else Hitsumabushi.sendGameOver({ winnerPlayerId: view.res[0], rankings: view.res });
+      }
+    }
+
+    // CPU: 動いた先から届く床がいちばん広い方向へ。毎回最善だと手ごわすぎるので、ときどき適当に選ぶ
+    function cpuChoose(state, id) {
+      var dirs = openDirs(state, id);
+      if (Math.random() < 0.2) return dirs[Math.floor(Math.random() * dirs.length)];
+      var best = dirs[0], bestScore = -1;
+      dirs.forEach(function (d) {
+        var score = reach(state, neighbor(state.size, state.pos[id], d), true) + Math.random();
+        if (score > bestScore) { bestScore = score; best = d; }
+      });
+      return best;
+    }
+
+    // 選択を記録する。自分・届いた選択・CPU のどれもここを通る。どの向きかは、動くまで画面に出さない。
+    function recordPick(id, p) {
+      if (!view || view.ph !== 'pick' || p.n !== view.state.n || !players[id] || hasFallen(view.state, id)) return;
+      var ms = Math.round(Number(p.ms));
+      if (openDirs(view.state, id).indexOf(p.d) === -1 || !isFinite(ms)) return;
+      picked[id] = true;
+      if (gm) gm.picks[id] = { d: p.d, ms: Math.max(0, Math.min(PICK_MS, ms)) };
+      render();
+    }
+
+    // ---------- 場面の反映（進行役も自分の場面をここに通す） ----------
+    function applyScene(packet, left) {
+      view = { ph: packet.ph, state: packet.state, prev: packet.prev, res: packet.res };
+      phaseEnds = Date.now() + left;
+      picked = {};
+      myPick = null;
+      lastBeepSec = -1;
+      if (view.ph === 'pick' && iAmAlive()) beep(660, 90, 'triangle');
+      if (view.ph === 'move') {
+        beep(330, 120, 'triangle');
+        if (view.state.fell.length > view.prev.fell.length) crash();
+      }
+      if (view.ph === 'over') beep(784, 400, 'triangle', 0.08);
+      render();
+    }
+
+    // ---------- 自分の操作 ----------
+    function canPick() {
+      return !!view && view.ph === 'pick' && iAmAlive() && Date.now() < phaseEnds && Hitsumabushi.phase !== 'over';
+    }
+
+    // 5秒の間は何度でも選び直せる。順位に使う時間は、最後に選んだときのもの。
+    function choose(d) {
+      if (!canPick() || openDirs(view.state, myId).indexOf(d) === -1 || (myPick && myPick.d === d)) return;
+      myPick = { type: 'PICK', n: view.state.n, d: d, ms: Math.max(0, Math.round(PICK_MS - (phaseEnds - Date.now()))) };
+      Hitsumabushi.sendGameData(myPick);
+      beep(520 + d * 60, 60, 'triangle');
+      recordPick(myId, myPick);
+    }
+
+    var KEYS = { ArrowUp: 0, w: 0, ArrowRight: 1, d: 1, ArrowDown: 2, s: 2, ArrowLeft: 3, a: 3 };
+    function onKeyDown(e) {
+      var d = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if (d === undefined) return;
+      e.preventDefault();
+      if (!e.repeat) choose(d);
+    }
+
+    // 隣の床をタップするか、行きたい方向へスワイプする
+    var press = null;
+    function onPointerDown(e) {
+      unlockAudio();
+      press = { x: e.clientX, y: e.clientY, tile: e.target.closest ? e.target.closest('.tile') : null };
+    }
+    function onPointerUp(e) {
+      if (!press) return;
+      var dx = e.clientX - press.x, dy = e.clientY - press.y, tile = press.tile;
+      press = null;
+      if (Math.hypot(dx, dy) >= 24) {
+        choose(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
+        return;
+      }
+      if (!tile || !canPick()) return;
+      var cell = Number(tile.getAttribute('data-cell'));
+      for (var d = 0; d < 4; d++) {
+        if (neighbor(view.state.size, view.state.pos[myId], d) === cell) choose(d);
+      }
+    }
+
+    // ---------- 音 ----------
+    var audio = null;
+    var muted = false;
+    function unlockAudio() {
+      if (audio) return;
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audio = new Ctx();
+      if (audio.state === 'suspended') audio.resume();
+    }
+    function beep(freq, ms, type, gain) {
+      if (!audio || muted) return;
+      var osc = audio.createOscillator();
+      var g = audio.createGain();
+      osc.type = type || 'square';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(gain || 0.06, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + ms / 1000);
+      osc.connect(g);
+      g.connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + ms / 1000);
+    }
+    function crash() {
+      beep(170, 350, 'sawtooth', 0.07);
+      beep(85, 600, 'sawtooth', 0.06);
+    }
+
+    // ---------- 表示 ----------
+    var stageEl, boardEl, promptEl, timerFillEl, secEl, rosterEl, bannerEl, rankingEl;
+    var tileEls = [], tokenEls = {};
+
+    function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+    // 盤とプレイヤーの要素は試合の初めに作り、あとは位置と見た目だけを変える（動きを滑らかに見せるため）
+    function buildBoard() {
+      var size = view.state.size, w = 100 / size;
+      boardEl.innerHTML = '';
+      tileEls = [];
+      tokenEls = {};
+      for (var i = 0; i < size * size; i++) {
+        var tile = document.createElement('div');
+        tile.setAttribute('data-cell', String(i));
+        tile.style.width = tile.style.height = (w * 0.88) + '%';
+        tile.style.left = (i % size) * w + w * 0.06 + '%';
+        tile.style.top = Math.floor(i / size) * w + w * 0.04 + '%';
+        boardEl.appendChild(tile);
+        tileEls.push(tile);
+      }
+      config.players.forEach(function (p) {
+        var t = document.createElement('div');
+        t.setAttribute('data-token', p.id);
+        t.style.color = colorOf(p.id);
+        t.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true">'
+          + '<line x1="20" y1="9" x2="20" y2="3" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="3" r="2.5" fill="currentColor"/>'
+          + '<rect x="7" y="9" width="26" height="22" rx="9" fill="currentColor"/>'
+          + '<rect x="11" y="14" width="18" height="10" rx="5" fill="#0a0b10"/>'
+          + '<circle cx="16" cy="19" r="2.2" fill="#fff"/><circle cx="24" cy="19" r="2.2" fill="#fff"/>'
+          + '<rect x="11" y="31" width="6" height="5" rx="2" fill="currentColor"/><rect x="23" y="31" width="6" height="5" rx="2" fill="currentColor"/></svg>';
+        var label = document.createElement('span');
+        label.className = 'label';
+        label.textContent = nameOf(p.id);
+        t.appendChild(label);
+        boardEl.appendChild(t);
+        tokenEls[p.id] = t;
+      });
+      fitBoard();                 // 人数が変わると盤の広さも変わるので、名札の大きさを合わせ直す
+    }
+
+    function render() {
+      if (!config || !view) return;
+      renderHud();
+      renderRoster();
+      renderBanner();
+      renderBoard();
+      renderRanking();
+    }
+
+    function renderHud() {
+      var left = Math.max(0, phaseEnds - Date.now());
+      var text;
+      if (view.ph === 'over') text = '決着！';
+      else if (view.ph === 'intro') text = 'まもなくスタート';
+      else text = view.state.n + '回目・残り ' + aliveIds(view.state).length + '人';
+      setText(promptEl, text);
+      var pick = view.ph === 'pick';
+      timerFillEl.style.width = (pick ? (left / PICK_MS) * 100 : 0).toFixed(1) + '%';
+      timerFillEl.classList.toggle('low', pick && left <= 2000);
+      setText(secEl, pick || view.ph === 'intro' ? String(Math.ceil(left / 1000)) : '');
+      secEl.classList.toggle('low', pick && left <= 2000);
+    }
+
+    function renderRoster() {
+      var key = JSON.stringify([view.ph, view.state.ms, view.state.fell, picked, view.res]);
+      if (rosterEl.getAttribute('data-key') === key) return;
+      rosterEl.setAttribute('data-key', key);
+      rosterEl.innerHTML = '';
+      config.players.forEach(function (p) {
+        var u = players[p.id].unit, out = hasFallen(view.state, p.id);
+        var cls = 'chip' + (out ? ' out' : ''), state = teamMode ? unitInfo[u].name : '';
+        if (view.res) {
+          state = (view.res.indexOf(u) + 1) + '位';
+          if (view.res[0] === u) cls += ' winner';
+        } else if (out) {
+          state = '落下';
+        } else if (view.ph === 'pick') {
+          state = picked[p.id] ? '選択ずみ' : '考え中…';
+          if (picked[p.id]) cls += ' picked';
+        }
+        var chip = document.createElement('div');
+        chip.className = cls;
+        chip.setAttribute('data-player', p.id);
+        // 同時に落ちたときの順を決める合計時間。前の回までの分を、いつも見せておく
+        var time = '⏱' + (view.state.ms[p.id] / 1000).toFixed(1) + '秒';
+        [['dot', ''], ['name', nameOf(p.id)], ['time', time], ['state', state]].forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          if (c[0] === 'dot') span.style.background = unitInfo[u].color;
+          chip.appendChild(span);
+        });
+        rosterEl.appendChild(chip);
+      });
+    }
+
+    function renderBanner() {
+      var text = '', alert = false;
+      if (view.ph === 'over') {
+        var w = view.res[0];
+        text = '🏆 ' + unitName(w) + (!teamMode && w === myId ? 'の勝ち！' : ' の勝ち！');
+      } else if (view.ph === 'move') {
+        var fell = view.state.fell.slice(view.prev.fell.length);
+        alert = fell.length > 0;
+        // 大勢だと名前が入りきらないので人数で出す（誰が落ちたかは盤と参加者欄で分かる）
+        if (fell.length > 2) text = fell.length + '人が同時に落下！';
+        else text = fell.length ? fell.map(function (f) { return nameOf(f.id) + (f.why === 'late' ? '（時間切れ）' : '（行き止まり）'); }).join('、') + ' 落下！' : 'セーフ！';
+      } else if (isPlayer && !iAmAlive()) {
+        text = '落下… みんなを見守ろう';
+      } else if (view.ph === 'intro') {
+        text = '乗った床は、動くと抜ける。最後まで残れ！';
+      } else if (isPlayer) {
+        if (Date.now() >= phaseEnds) text = '締め切り！';
+        else text = myPick ? '「' + DIRS[myPick.d].mark + '」へ動く（まだ変えられます）' : '行き先を選んで！ 選ばないと落ちる';
+      } else {
+        text = 'みんなが行き先を選んでいます';
+      }
+      setText(bannerEl, text);
+      bannerEl.classList.toggle('alert', alert);
+    }
+
+    function renderBoard() {
+      var state = view.state, size = state.size, w = 100 / size;
+      var alive = aliveIds(state);
+      var options = {};
+      if (canPick()) openDirs(state, myId).forEach(function (d) { options[neighbor(size, state.pos[myId], d)] = d; });
+
+      tileEls.forEach(function (tile, i) {
+        var gone = state.gone[i] === '1', cls = 'tile', mark = '';
+        if (gone) cls += ' gone';
+        else if (alive.some(function (id) { return state.pos[id] === i; })) cls += ' cracked';
+        if (gone && view.ph === 'move' && view.prev.gone[i] !== '1') cls += ' falling';
+        if (options[i] !== undefined) {
+          cls += ' option';
+          mark = DIRS[options[i]].mark;
+          if (myPick && myPick.d === options[i]) cls += ' chosen';
+        }
+        if (tile.className !== cls) tile.className = cls;
+        if (tile.getAttribute('data-mark') !== mark) {
+          tile.setAttribute('data-mark', mark);
+          tile.innerHTML = mark ? '<span class="arrow">' + mark + '</span>' : '';
+        }
+      });
+
+      config.players.forEach(function (p) {
+        var t = tokenEls[p.id], cell = state.pos[p.id];
+        var fallen = hasFallen(state, p.id);
+        var justFell = fallen && view.ph === 'move' && !hasFallen(view.prev, p.id);
+        // 同じ床に乗った人は、少し小さくして並べる
+        var mates = config.players.filter(function (o) {
+          return state.pos[o.id] === cell && (!hasFallen(state, o.id) || (view.ph === 'move' && !hasFallen(view.prev, o.id)));
+        }).map(function (o) { return o.id; });
+        var at = mates.indexOf(p.id), shared = mates.length > 1;
+        var s = shared ? 0.42 : 0.68;
+        var ox = shared ? (at % 2) * 0.46 + 0.06 : 0.16, oy = shared ? Math.floor(at / 2) * 0.45 + (mates.length > 2 ? 0.02 : 0.22) : 0.07;
+        t.className = 'token' + (p.id === myId ? ' me' : '') + (justFell ? ' fallen' : fallen ? ' hidden' : '');
+        t.style.width = t.style.height = w * s + '%';
+        t.style.left = ((cell % size) + ox) * w + '%';
+        t.style.top = (Math.floor(cell / size) + oy) * w + '%';
+      });
+    }
+
+    function renderRanking() {
+      rankingEl.classList.toggle('hidden', !view.res);
+      var key = view.res ? view.res.join(',') : '';
+      if (rankingEl.getAttribute('data-key') === key) return;
+      rankingEl.setAttribute('data-key', key);
+      rankingEl.innerHTML = '';
+      if (!view.res) return;
+      rankingEl.classList.toggle('wide', view.res.length > 4);
+      var steps = view.res.map(function (u) { return unitRecord(view.state, u).step; });
+      view.res.forEach(function (u, i) {
+        var rec = unitRecord(view.state, u);
+        var row = document.createElement('div');
+        row.className = 'rank-row' + (i === 0 ? ' first' : '');
+        row.setAttribute('data-unit', u);
+        var detail = rec.n === null ? '最後まで残った' : rec.n + '回目に' + (rec.why === 'late' ? '時間切れ' : '行き止まり');
+        // 同時に落ちた相手がいるときだけ、順を決めた時間を出す
+        if (steps.filter(function (s) { return s === rec.step; }).length > 1) detail += '・選ぶ時間 合計' + (rec.ms / 1000).toFixed(2) + '秒';
+        [['pos', (i + 1) + '位'], ['name', unitName(u)], ['detail', detail]].forEach(function (c) {
+          var span = document.createElement('span');
+          span.className = c[0];
+          span.textContent = c[1];
+          row.appendChild(span);
+        });
+        rankingEl.appendChild(row);
+      });
+      if (new Set(steps).size < steps.length) {
+        var note = document.createElement('div');
+        note.className = 'rank-note';
+        note.textContent = '同時に落ちたときは、選ぶのが早かったほうが上の順位です';
+        rankingEl.appendChild(note);
+      }
+    }
+
+    function fitBoard() {
+      var px = Math.floor(Math.min(stageEl.clientWidth - 12, stageEl.clientHeight - 38 - 12));
+      if (px <= 0) return;        // 初期化直後や非表示の間は 0 以下になる
+      boardEl.style.width = boardEl.style.height = px + 'px';
+      // 名札の大きさの基準（1em = 床1枚の幅）
+      if (view) boardEl.style.fontSize = px / view.state.size + 'px';
+    }
+
+    function tick() {
+      if (!config || !view || Hitsumabushi.phase === 'over') return;
+      var now = Date.now();
+      if (gm) gmTick(now);
+      if (Hitsumabushi.phase === 'over') return;
+      if (view.ph === 'pick' && iAmAlive() && !myPick) {
+        var sec = Math.ceil((phaseEnds - now) / 1000);
+        if (sec !== lastBeepSec && sec >= 1 && sec <= 3) { lastBeepSec = sec; beep(880, 80); }
+      }
+      render();
+    }
+
+    Hitsumabushi.init({
+      onCreateMatch: function () {
+        stageEl = document.getElementById('stage');
+        boardEl = document.getElementById('board');
+        promptEl = document.getElementById('prompt');
+        timerFillEl = document.getElementById('timerFill');
+        secEl = document.getElementById('sec');
+        rosterEl = document.getElementById('roster');
+        bannerEl = document.getElementById('banner');
+        rankingEl = document.getElementById('ranking');
+
+        stageEl.addEventListener('pointerdown', onPointerDown);
+        stageEl.addEventListener('pointerup', onPointerUp);
+        stageEl.addEventListener('pointercancel', function () { press = null; });
+        // スワイプで画面がスクロール・ズームしないようにする
+        stageEl.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+        stageEl.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('pointerdown', unlockAudio);
+        var muteBtn = document.getElementById('muteBtn');
+        muteBtn.addEventListener('click', function () {
+          unlockAudio();
+          muted = !muted;
+          muteBtn.textContent = muted ? '🔇' : '🔊';
+        });
+        new ResizeObserver(fitBoard).observe(stageEl);
+      },
+
+      onStartMatch: function (cfg) {
+        config = cfg;
+        myId = cfg.localPlayerId;
+        document.body.classList.toggle('spectating', Hitsumabushi.isSpectator());
+        document.body.classList.toggle('transparent', !!cfg.isObsMode);
+
+        teamMode = cfg.players.some(function (p) { return !!p.teamId; });
+        players = {};
+        units = [];
+        unitInfo = {};
+        cfg.players.forEach(function (p) {
+          var u = teamMode ? p.teamId : p.id;
+          players[p.id] = { name: p.name, unit: u, isCpu: !!p.isCpu };
+          if (!unitInfo[u]) {
+            unitInfo[u] = { name: teamMode ? p.teamName : p.name, color: PALETTE[units.length % PALETTE.length], members: [] };
+            units.push(u);
+          }
+          unitInfo[u].members.push(p.id);
+        });
+        // 着席していない部屋の作成者は観戦者ではないが、動く人でもない
+        isPlayer = myId !== null && !Hitsumabushi.isSpectator() && !!players[myId];
+
+        press = null;
+        gm = Hitsumabushi.isGameMaster() ? { picks: {}, cpuAt: {}, overSent: false } : null;
+        var state = makeStart(cfg.players.map(function (p) { return p.id; }), String(cfg.seriesId) + ':' + cfg.matchNumber);
+        // 最初の盤は全員が自分で計算して出す（進行役の最初の場面が、自分の開始より先に届いて捨てられても困らない）
+        view = { ph: 'intro', state: state, prev: null, res: null };
+        buildBoard();
+        if (gm) gmShow('intro', state, null, INTRO_MS);
+        else applyScene({ ph: 'intro', state: state, prev: null, res: null }, INTRO_MS);
+        if (ticker) clearInterval(ticker);
+        ticker = setInterval(tick, 50);
+      },
+
+      // 途中参加。登録されてから時間がたっているので、残り時間は進行役の時計の締め切りから求める
+      // （端末の時計がずれている分だけ表示がずれるが、締め切りを決めるのは進行役なので勝敗には響かない）
+      onMatchState: function (state) {
+        if (!state || state.type !== 'S' || !config) return;
+        applyScene(state, Math.max(0, Math.min(state.left, state.endsWall - Date.now())));
+      },
+
+      onGameData: function (payload, senderId) {
+        if (Hitsumabushi.phase === 'over' || !payload || !config) return;
+        if (payload.type === 'S') {
+          if (senderId === config.gameMasterId) applyScene(payload, payload.left);
+        } else if (payload.type === 'PICK') {
+          // 人は自分の選択だけを送れる。CPU の選択は進行役が id を付けて送る
+          if (payload.id === undefined) recordPick(senderId, payload);
+          else if (senderId === config.gameMasterId && players[payload.id] && players[payload.id].isCpu) recordPick(payload.id, payload);
+        }
+      },
+
+      onError: function (code, detail) {
+        console.error('[neon-last-floor]', code, detail && detail.message);
+      }
+    });
+  </script>
+</body>
+</html>
