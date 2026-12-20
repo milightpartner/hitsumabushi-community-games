@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ネオン・アンブレラ</title>
+  <style>
+    :root {
+      --bg: #07080d;
+      --card: rgba(20, 24, 40, 0.88);
+      --cyan: #00f0ff;
+      --pink: #ff2e88;
+      --lime: #39ff14;
+      --gold: #ffe600;
+      --orange: #ff8a00;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { overscroll-behavior: none; overflow: hidden; }
+    body {
+      font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      background: var(--bg);
+      color: #fff;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body.transparent { background: transparent !important; }
+
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    header h1 { font-size: clamp(1rem, 4vw, 1.3rem); color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, 0.6); }
+    #clock { font-family: 'Courier New', monospace; color: var(--muted); font-size: 0.95rem; white-space: nowrap; }
+    #clock b { color: #fff; font-size: 1.1rem; }
+    .spectator-badge {
+      display: none;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 0.8rem;
+    }
+    body.spectating .spectator-badge { display: inline-block; }
+
+    /* ---- 雨の街（ここをドラッグして傘を傾ける） ---- */
+    #stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 200px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      touch-action: none;
+      cursor: grab;
+    }
+    body.spectating #stage { cursor: default; }
+    #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #banner {
+      position: absolute;
+      left: 0; right: 0; top: 16%;
+      text-align: center;
+      font-size: clamp(1.6rem, 9vw, 3rem);
+      font-weight: 800;
+      letter-spacing: 2px;
+      pointer-events: none;
+      text-shadow: 0 0 16px rgba(0, 240, 255, 0.8);
+      color: var(--cyan);
+    }
+    #banner.bad { color: var(--pink); text-shadow: 0 0 16px rgba(255, 46, 136, 0.8); }
+    #banner.gold { color: var(--gold); text-shadow: 0 0 16px rgba(255, 230, 0, 0.8); }
+    #hint {
+      position: absolute;
+      left: 0; right: 0; bottom: 10px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: rgba(255, 255, 255, 0.65);
+      pointer-events: none;
+    }
+
+    /* ---- 自分のゲージ ---- */
+    #me { display: flex; align-items: center; gap: 8px; }
+    #me .label { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+    #gauge {
+      flex: 1 1 auto;
+      height: 14px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      overflow: hidden;
+    }
+    #gaugeBar { height: 100%; width: 0; background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+    #gaugeBar.warn { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
+    #gaugeBar.danger { background: var(--pink); box-shadow: 0 0 10px var(--pink); }
+    body.spectating #me { display: none; }
+
+    /* ---- みんな ---- */
+    #players {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 5px;
+      max-height: 26vh;
+      overflow-y: auto;
+    }
+    .pl {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 6px;
+      align-items: center;
+      padding: 5px 8px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.78rem;
+    }
+    .pl.me { border-color: var(--cyan); }
+    .pl.out { opacity: 0.5; }
+    .pl .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pl .st { font-family: 'Courier New', monospace; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+    .pl .bar { grid-column: 1 / 3; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+    .pl .bar div { height: 100%; width: 0; background: var(--lime); }
+    .pl .bar div.danger { background: var(--pink); }
+
+    /* ---- 結果 ---- */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 6, 10, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #overlay[hidden] { display: none; }
+    body.transparent #overlay { background: rgba(5, 6, 10, 0.6); }
+    #resultBox {
+      width: 100%;
+      max-width: 420px;
+      max-height: 100%;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--gold);
+      border-radius: 18px;
+      box-shadow: 0 0 30px rgba(255, 230, 0, 0.25);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #resultBox h2 { text-align: center; color: var(--gold); font-size: 1.3rem; margin-bottom: 4px; }
+    .rrow {
+      display: grid;
+      grid-template-columns: 1.8em minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: 0.9rem;
+    }
+    .rrow.top { border: 1px solid var(--gold); box-shadow: 0 0 12px rgba(255, 230, 0, 0.3); }
+    .rrow .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rrow .time { font-family: 'Courier New', monospace; color: var(--cyan); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>☂ ネオン・アンブレラ</h1>
+    <span class="spectator-badge">👀 観戦中</span>
+    <span id="clock"><b>0.0</b> 秒</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <div id="banner">READY</div>
+    <div id="hint">左右にドラッグ（← → キー）で、風が来る方へ傘を傾けよう</div>
+  </div>
+
+  <div id="me">
+    <span class="label">傘のピンチ</span>
+    <div id="gauge"><div id="gaugeBar"></div></div>
+  </div>
+
+  <div id="players"></div>
+
+  <div id="overlay" hidden>
+    <div id="resultBox"></div>
+  </div>
+
+  <!--
+    ひつまぶしSDKを公開URLから読み込む。グローバルの `Hitsumabushi` として利用できる。
+    URLの版を固定しているので、SDKが更新されてもこのゲームの動きは変わらない。
+  -->
+  <script src="https://milightpartner.jp/sdk/0.29.2/hitsumabushi-sdk.js"></script>
+  <script>
+    // ================================================================
+    // ルールの数値
+    // ================================================================
+    const READY_MS = 2500;         // 開始前の「READY」
+    const STEP = 1 / 60;           // 判定の刻み（秒）
+    const MAX_ANGLE = 80;          // 傘を傾けられる角度（度）
+    const KEY_SPEED = 170;         // キーで傾ける速さ（度/秒）
+    const DRAG_DEG_PER_PX = 0.55;  // ドラッグ1pxで傾く角度
+    const TOLERANCE = 10;          // 正解の角度からこれだけのズレは平気（度）
+    const STRESS_K = 80;           // ズレたまま風を受けたときのゲージの溜まり方
+    const RECOVER = 8;             // 正しい向きのときのゲージの回復（/秒）
+    const STORM_AT = 150;          // この秒数を過ぎると嵐になり、どんなに上手でもゲージが溜まっていく
+    const STORM_RATE = 1.0;        //   嵐の強まり方（/秒²）
+    const WIND_END = 200;          // 風の時刻表を作る長さ（秒）。嵐で必ずこれより前に終わる
+    const CALM_S = 2.2;            // 風向きが変わるときの凪（弱まる0.8秒＋無風0.6秒＋強まる0.8秒）
+    const GAUGE_SEND_MS = 333;     // ゲージを送る間隔
+    const DROP_MS = 6000;          // これだけ何も届かない人は、切断として最後の記録で脱落にする
+    const RESULT_MS = 3000;        // 結果の表示から決着の報告まで
+    const STATE_MS = 2000;         // 進行役が途中参加用の状態を登録し直す間隔
+
+    const $ = (id) => document.getElementById(id);
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const smooth = (k) => { const x = clamp(k, 0, 1); return x * x * (3 - 2 * x); };
+
+    // ================================================================
+    // 風（全員の画面で同じになるよう、試合ごとの種から作る）
+    // ================================================================
+    function makeRng(text) {
+      let h = 2166136261;
+      for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+      let a = h >>> 0;
+      return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // 荒れ具合。最初の15秒は0、90秒で1、その後も少しずつ上がる
+    const levelAt = (t) => Math.max(0, (t - 15) / 75);
+
+    /**
+     * 風の時刻表を作る。
+     * - 突風（gust）は、吹き始める前に必ず予告がある（warnAt〜riseAt。1.2秒以上）
+     * - 風向きが変わる（flip）のは凪（calm）の真ん中だけ。いきなり逆から吹くことはない
+     */
+    function buildWind(seedText) {
+      const rng = makeRng(seedText);
+      const gusts = [];
+      const calms = [];
+      const flips = [];
+      let side = rng() < 0.5 ? -1 : 1;     // -1: 左から吹く / 1: 右から吹く
+      flips.push({ t: 0, side });
+      let t = 2.5;
+      while (t < WIND_END) {
+        const lv = levelAt(t);
+        const k = clamp(lv, 0, 1);
+        const k2 = clamp(lv, 0, 1.6);   // 90秒を過ぎてもさらに荒れる項目に使う
+        t += Math.max(0.8, lerp(4.2, 1.6, k2)) + rng() * lerp(1.6, 0.8, k);
+        if (rng() < lerp(0.3, 0.5, k2)) {
+          calms.push({ a: t, b: t + CALM_S });
+          side = -side;
+          flips.push({ t: t + CALM_S / 2, side });
+          t += CALM_S;
+        }
+        const warn = lerp(1.7, 1.2, k);
+        const g = {
+          side,
+          warnAt: t,
+          riseAt: t + warn,
+          rise: 0.5,
+          hold: lerp(0.7, 2.0, k) + rng() * 0.8,
+          fall: 0.8,
+          peak: Math.min(1.4, lerp(0.55, 1.1, lv) + rng() * 0.2),
+          swirl: lerp(0.08, 0.45, k2),
+        };
+        gusts.push(g);
+        t = g.riseAt + g.rise + g.hold + g.fall;
+      }
+      return { gusts, calms, flips, phase: rng() * 10 };
+    }
+
+    // t 秒の風。w は符号付きの強さ（負: 左から、正: 右から）、warn は予告中の突風
+    function windAt(W, t) {
+      let side = W.flips[0].side;
+      for (const f of W.flips) { if (f.t <= t) side = f.side; else break; }
+      const lv = clamp(levelAt(t), 0, 1);
+      let calm = 1;
+      for (const c of W.calms) {
+        if (t >= c.a && t < c.b) {
+          const x = t - c.a;
+          calm = x < 0.8 ? 1 - x / 0.8 : x < 1.4 ? 0 : (x - 1.4) / 0.8;
+          break;
+        }
+      }
+      let mag = lerp(0.12, 0.3, lv) * (0.75 + 0.25 * Math.sin(t * 0.9 + W.phase)) * calm;
+      let warn = null;
+      for (const g of W.gusts) {
+        if (t < g.warnAt) break;
+        const end = g.riseAt + g.rise + g.hold + g.fall;
+        if (t >= end) continue;
+        if (t < g.riseAt) { warn = { side: g.side, k: (t - g.warnAt) / (g.riseAt - g.warnAt) }; continue; }
+        const x = t - g.riseAt;
+        let env;
+        if (x < g.rise) env = smooth(x / g.rise);
+        else if (x < g.rise + g.hold) env = 1 + g.swirl * Math.sin(x * 6);
+        else env = 1 - smooth((x - g.rise - g.hold) / g.fall);
+        mag += g.peak * env;
+      }
+      return { w: side * mag, side, mag, warn };
+    }
+
+    // 風に対する正解の角度。強い風ほど深く傾ける（負: 左へ傾ける）
+    const idealAngle = (wind) => wind.side * (8 + 62 * Math.min(wind.mag, 1.2) / 1.2);
+
+    // 1刻みぶんのゲージの変化
+    function stressStep(gauge, angle, wind, t) {
+      const over = Math.max(0, Math.abs(angle - idealAngle(wind)) - TOLERANCE);
+      let g = gauge + STRESS_K * Math.pow(wind.mag, 1.5) * (over / 30) * STEP;
+      if (over === 0) g -= RECOVER * STEP;
+      if (t > STORM_AT) g += STORM_RATE * (t - STORM_AT) * STEP;
+      return clamp(g, 0, 100);
+    }
+
+    // ================================================================
+    // 試合の状態（onStartMatch で毎回作り直す）
+    // ================================================================
+    let S = null;
+    let timers = [];
+    let pending = [];
+    const keys = { left: false, right: false };
+    let drag = null;
+
+    function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+    function newState(config) {
+      const players = config.players.map((p) => ({ id: p.id, name: p.name, isCpu: !!p.isCpu }));
+      const me = config.localPlayerId;
+      const info = {};
+      players.forEach((p) => { info[p.id] = { gauge: 0, final: null, won: false, seen: Date.now() }; });
+      return {
+        match: config.matchNumber,
+        players,
+        me,
+        canPlay: !Hitsumabushi.isSpectator() && me !== null && players.some((p) => p.id === me),
+        W: buildWind(String(config.seriesId) + '#' + config.matchNumber),
+        startAt: Date.now() + READY_MS,
+        simT: 0,                 // 判定を進めた時刻（秒）
+        angle: 0,
+        gauge: 0,
+        flipped: false,
+        done: false,             // 自分の記録が確定した（ひっくり返った／最後まで残った）
+        info,                    // id -> { gauge, final(ms), won, seen }
+        lastSend: 0,
+        lastState: 0,
+        over: false,
+        cpu: [],                 // 進行役だけが動かす CPU
+      };
+    }
+
+    const nameOf = (id) => (S.players.find((p) => p.id === id) || { name: '?' }).name;
+    const elapsedMs = () => Math.max(0, Date.now() - S.startAt);
+
+    // ================================================================
+    // 毎刻みの進行（自分の傘・CPU の傘）
+    // ================================================================
+    function simulate() {
+      if (!S || S.over) return;
+      const target = elapsedMs() / 1000;
+      // 裏のタブから戻ったときに固まらないよう、一度に進めるのは2秒ぶんまで
+      if (target - S.simT > 2) S.simT = target - 2;
+      while (S.simT + STEP <= target) {
+        S.simT += STEP;
+        const t = S.simT;
+        const wind = windAt(S.W, t);
+        if (S.canPlay && !S.done) stepMe(wind, t);
+        if (Hitsumabushi.isGameMaster()) S.cpu.forEach((c) => stepCpu(c, wind, t));
+      }
+    }
+
+    function stepMe(wind, t) {
+      if (keys.left) S.angle -= KEY_SPEED * STEP;
+      if (keys.right) S.angle += KEY_SPEED * STEP;
+      S.angle = clamp(S.angle, -MAX_ANGLE, MAX_ANGLE);
+      S.gauge = stressStep(S.gauge, S.angle, wind, t);
+      S.info[S.me].gauge = S.gauge;
+      if (S.gauge >= 100) {
+        S.flipped = true;
+        finish(S.me, Math.round(t * 1000), false);
+      }
+    }
+
+    // ---- 進行役だけ：CPU ----
+    function planCpu() {
+      const rng = makeRng('cpu#' + S.match + '#' + Math.random());
+      S.cpu = S.players.filter((p) => p.isCpu).map((p) => ({
+        id: p.id,
+        angle: 0,
+        gauge: 0,
+        done: false,
+        delay: 0.3 + rng() * 0.3,        // 風に気づくまでの遅れ（秒）
+        speed: 110 + rng() * 50,         // 傘を動かす速さ（度/秒）
+        noise: 0,
+        drift: 8 + rng() * 6,            // 角度のぶれの大きさ
+        reads: rng() < 0.5,              // 予告を見て先回りするか
+        rng,
+      }));
+    }
+
+    function stepCpu(c, wind, t) {
+      if (c.done) return;
+      const seen = windAt(S.W, Math.max(0, t - c.delay));
+      let target = idealAngle(seen);
+      if (c.reads && seen.warn && seen.warn.k > 0.55) target = seen.warn.side * 45;
+      c.noise += ((c.rng() - 0.5) * 2 * c.drift - c.noise) * 0.02;
+      target += c.noise;
+      const d = clamp(target - c.angle, -c.speed * STEP, c.speed * STEP);
+      c.angle = clamp(c.angle + d, -MAX_ANGLE, MAX_ANGLE);
+      c.gauge = stressStep(c.gauge, c.angle, wind, t);
+      S.info[c.id].gauge = c.gauge;
+      if (c.gauge >= 100) {
+        c.done = true;
+        finish(c.id, Math.round(t * 1000), false);
+      }
+    }
+
+    // ================================================================
+    // 記録の確定と決着
+    // ================================================================
+    // id の記録を確定して全員に送る（自分か、進行役が動かす CPU だけ）
+    function finish(id, ms, won) {
+      const inf = S.info[id];
+      if (inf.final !== null) return;
+      const packet = { t: 'f', m: S.match, ms, w: won ? 1 : 0 };
+      if (id === S.me) { S.done = true; Hitsumabushi.sendGameData(packet); }
+      else Hitsumabushi.sendGameDataAs(id, packet);
+      recordFinal(id, ms, won);
+    }
+
+    function recordFinal(id, ms, won) {
+      const inf = S.info[id];
+      if (!inf || inf.final !== null) return;
+      inf.final = ms;
+      inf.won = won;
+      if (id === S.me) { S.done = true; S.flipped = !won; }
+      if (won) inf.gauge = Math.min(inf.gauge, 99);
+      else inf.gauge = 100;
+      publishState();
+      renderPlayers();
+      checkEnd();
+    }
+
+    // 途中参加用の状態。経過時間も入れて、途中から入った人の風を進行役にそろえる
+    function publishState() {
+      if (!Hitsumabushi.isGameMaster()) return;
+      S.lastState = Date.now();
+      Hitsumabushi.setMatchState({ finals: finalsMap(), wonIds: wonIds(), el: elapsedMs() });
+    }
+
+    const finalsMap = () => {
+      const m = {};
+      S.players.forEach((p) => { if (S.info[p.id].final !== null) m[p.id] = S.info[p.id].final; });
+      return m;
+    };
+    const wonIds = () => S.players.filter((p) => S.info[p.id].won).map((p) => p.id);
+
+    // 最後の1人になって、ほかの全員の記録を超えたら、ひっくり返る前でも勝ち残りとして記録を確定する
+    function checkSurvivor(id, nowMs) {
+      const inf = S.info[id];
+      if (inf.final !== null) return;
+      const others = S.players.filter((p) => p.id !== id);
+      if (!others.every((p) => S.info[p.id].final !== null)) return;
+      const best = Math.max(0, ...others.map((p) => S.info[p.id].final));
+      if (nowMs > best) finish(id, nowMs, true);
+    }
+
+    // 速く確定した順ではなく、長く耐えた順。並んだら席順
+    function ranking() {
+      const ids = S.players.map((p) => p.id);
+      return ids.slice().sort((a, b) => (S.info[b].final - S.info[a].final) || (ids.indexOf(a) - ids.indexOf(b)));
+    }
+
+    function checkEnd() {
+      if (S.over || !S.players.every((p) => S.info[p.id].final !== null)) return;
+      S.over = true;
+      showResult();
+      if (Hitsumabushi.isGameMaster()) {
+        later(RESULT_MS, () => {
+          if (Hitsumabushi.phase !== 'playing') return;
+          const rankings = ranking();
+          const scores = {};
+          S.players.forEach((p) => { scores[p.id] = S.info[p.id].final; });
+          Hitsumabushi.sendGameOver({ winnerPlayerId: rankings[0], rankings, scores });
+        });
+      }
+    }
+
+    // ---- 定期処理：ゲージの送信・勝ち残りの確認・切断の扱い ----
+    function housekeeping() {
+      if (!S || S.over || Date.now() < S.startAt) return;
+      const now = elapsedMs();
+      if (S.canPlay) checkSurvivor(S.me, now);
+      if (Hitsumabushi.isGameMaster()) {
+        if (Date.now() - S.lastState >= STATE_MS) publishState();
+        S.cpu.forEach((c) => { if (!c.done) checkSurvivor(c.id, now); if (S.info[c.id].final !== null) c.done = true; });
+        // 何も届かなくなった人は、最後に届いたときの記録で脱落にする
+        S.players.forEach((p) => {
+          const inf = S.info[p.id];
+          if (p.isCpu || p.id === S.me || inf.final !== null) return;
+          if (Date.now() - inf.seen > DROP_MS) {
+            const ms = Math.max(1, Math.min(now, inf.seen - S.startAt));
+            Hitsumabushi.sendGameData({ t: 'x', m: S.match, id: p.id, ms });
+            recordFinal(p.id, ms, false);
+          }
+        });
+      }
+      if (Date.now() - S.lastSend >= GAUGE_SEND_MS) {
+        S.lastSend = Date.now();
+        if (S.canPlay && !S.done) Hitsumabushi.sendGameData({ t: 'g', m: S.match, g: Math.round(S.gauge) });
+        if (Hitsumabushi.isGameMaster()) {
+          S.cpu.forEach((c) => { if (!c.done) Hitsumabushi.sendGameDataAs(c.id, { t: 'g', m: S.match, g: Math.round(c.gauge) }); });
+        }
+      }
+    }
+
+    function applyPacket(p, senderId) {
+      const inf = S.info[senderId];
+      if (!inf) return;
+      inf.seen = Date.now();
+      if (senderId === S.me) return;
+      if (p.t === 'g' && Number.isFinite(p.g)) {
+        if (inf.final === null) inf.gauge = clamp(p.g, 0, 100);
+      } else if (p.t === 'f' && Number.isInteger(p.ms) && p.ms > 0) {
+        recordFinal(senderId, p.ms, p.w === 1);
+      } else if (p.t === 'x' && S.info[p.id] && p.id !== senderId && Number.isInteger(p.ms) && p.ms > 0) {
+        recordFinal(p.id, p.ms, false);
+      }
+    }
+
+    // ================================================================
+    // 入力
+    // ================================================================
+    function canSteer() {
+      return S && S.canPlay && !S.done && Hitsumabushi.phase === 'playing';
+    }
+
+    function onPointerDown(e) {
+      if (!canSteer()) return;
+      e.preventDefault();
+      drag = { id: e.pointerId, x: e.clientX, angle: S.angle };
+    }
+    function onPointerMove(e) {
+      if (!drag || drag.id !== e.pointerId || !canSteer()) return;
+      e.preventDefault();
+      S.angle = clamp(drag.angle + (e.clientX - drag.x) * DRAG_DEG_PER_PX, -MAX_ANGLE, MAX_ANGLE);
+    }
+    function onPointerUp(e) {
+      if (drag && drag.id === e.pointerId) drag = null;
+    }
+
+    // ================================================================
+    // 描画
+    // ================================================================
+    const canvas = $('scene');
+    const ctx = canvas.getContext('2d');
+    let view = { w: 0, h: 0, dpr: 1 };
+    const drops = [];
+    const leaves = [];
+    for (let i = 0; i < 140; i++) drops.push({ x: Math.random(), y: Math.random(), s: 0.6 + Math.random() * 0.6 });
+
+    function fit() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w === 0 || h === 0) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      view = { w, h, dpr };
+    }
+
+    let lastFrame = 0;
+    function draw(now) {
+      const dt = Math.min(0.05, (now - lastFrame) / 1000 || 0);
+      lastFrame = now;
+      if (!S || view.w === 0) return;
+      const { w, h, dpr } = view;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const t = S.simT;
+      const wind = windAt(S.W, t);
+      const transparent = document.body.classList.contains('transparent');
+
+      // 夜の街
+      if (!transparent) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, '#05060c');
+        sky.addColorStop(1, '#111528');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+        const signs = [[0.08, 0.18, '#ff2e88'], [0.78, 0.12, '#00f0ff'], [0.62, 0.32, '#ffe600'], [0.2, 0.4, '#00f0ff']];
+        signs.forEach(([x, y, c], i) => {
+          ctx.globalAlpha = 0.35 + 0.1 * Math.sin(now / 700 + i);
+          ctx.fillStyle = c;
+          ctx.shadowColor = c;
+          ctx.shadowBlur = 20;
+          ctx.fillRect(x * w, y * h, w * 0.12, h * 0.035);
+        });
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(0, 240, 255, 0.06)';
+        ctx.fillRect(0, h * 0.86, w, h * 0.14);
+      }
+
+      // 雨（風が強いほど斜めに流れる）
+      const slant = clamp(-wind.w, -1.4, 1.4) * 0.9;
+      ctx.strokeStyle = 'rgba(150, 220, 255, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      drops.forEach((d) => {
+        d.y += dt * 1.2 * d.s;
+        d.x += dt * slant * 0.9 * d.s;
+        if (d.y > 1) { d.y -= 1; d.x = Math.random(); }
+        if (d.x > 1) d.x -= 1;
+        if (d.x < 0) d.x += 1;
+        const x = d.x * w;
+        const y = d.y * h;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + slant * 14 * d.s, y + 16 * d.s);
+      });
+      ctx.stroke();
+
+      // 予告：突風が来る側から葉っぱが飛んでくる＋矢印
+      if (wind.warn && Math.random() < dt * 14) {
+        const from = wind.warn.side;
+        leaves.push({ x: from < 0 ? -0.05 : 1.05, y: 0.15 + Math.random() * 0.6, v: (0.5 + Math.random() * 0.4) * -from, r: Math.random() * 6 });
+      }
+      for (let i = leaves.length - 1; i >= 0; i--) {
+        const l = leaves[i];
+        l.x += l.v * dt;
+        l.y += Math.sin(now / 200 + i) * dt * 0.1;
+        l.r += dt * 6;
+        if (l.x < -0.1 || l.x > 1.1) { leaves.splice(i, 1); continue; }
+        ctx.save();
+        ctx.translate(l.x * w, l.y * h);
+        ctx.rotate(l.r);
+        ctx.fillStyle = '#39ff14';
+        ctx.shadowColor = '#39ff14';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (wind.warn) drawArrow(wind.warn.side, 0.35 + 0.65 * wind.warn.k, '#ffe600', w, h);
+      else if (wind.mag > 0.5) drawArrow(wind.side, Math.min(1, wind.mag) * 0.6, '#ff2e88', w, h);
+
+      // 人と傘
+      const base = h * 0.86;
+      const cx = w / 2;
+      const scale = Math.min(w, h) / 320;
+      drawPerson(cx, base, scale);
+      const shake = S.flipped ? 0 : (S.gauge / 100) * 5 * Math.sin(now / 35);
+      const angle = S.canPlay ? S.angle : 0;
+      drawUmbrella(cx + 12 * scale, base - 108 * scale, angle + shake, S.canPlay ? S.gauge : 0, S.flipped, scale);
+    }
+
+    function drawArrow(side, alpha, color, w, h) {
+      const x = side < 0 ? 26 : w - 26;
+      const dir = side < 0 ? 1 : -1;  // 風の進む向き
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 3; i++) {
+        const y = h * (0.3 + i * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(x - dir * 12, y);
+        ctx.lineTo(x + dir * 18, y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x + dir * 26, y);
+        ctx.lineTo(x + dir * 14, y - 8);
+        ctx.lineTo(x + dir * 14, y + 8);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawPerson(cx, base, s) {
+      ctx.save();
+      ctx.fillStyle = '#1b2033';
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
+      ctx.lineWidth = 1.5;
+      // 体
+      ctx.beginPath();
+      ctx.moveTo(cx - 16 * s, base);
+      ctx.lineTo(cx - 12 * s, base - 70 * s);
+      ctx.lineTo(cx + 12 * s, base - 70 * s);
+      ctx.lineTo(cx + 16 * s, base);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 頭
+      ctx.beginPath();
+      ctx.arc(cx, base - 84 * s, 12 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 傘を持つ腕
+      ctx.strokeStyle = '#1b2033';
+      ctx.lineWidth = 6 * s;
+      ctx.beginPath();
+      ctx.moveTo(cx + 8 * s, base - 62 * s);
+      ctx.lineTo(cx + 14 * s, base - 50 * s);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 傘。持ち手（hx, hy から少し下）を軸に angle 度傾ける。ゲージが溜まるほど布がしなる
+    function drawUmbrella(hx, hy, angle, gauge, flipped, s) {
+      ctx.save();
+      ctx.translate(hx, hy + 58 * s);
+      ctx.rotate(angle * Math.PI / 180);
+      const shaft = 58 * s;
+      const r = 62 * s;
+      const color = gauge > 75 ? '#ff2e88' : gauge > 45 ? '#ffe600' : '#00f0ff';
+      // 柄
+      ctx.strokeStyle = '#c8d3e6';
+      ctx.lineWidth = 3 * s;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -shaft);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-6 * s, 0, 6 * s, 0, Math.PI);
+      ctx.stroke();
+      // 布
+      const bend = flipped ? -1.1 : 1 - gauge / 160;   // 1: ふつう / 小さいほど平たい / 負: ひっくり返り
+      const top = -shaft - r * 0.55 * bend;
+      ctx.fillStyle = flipped ? 'rgba(255, 46, 136, 0.25)' : color + '55';
+      ctx.strokeStyle = flipped ? '#ff2e88' : color;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3 * s;
+      ctx.beginPath();
+      ctx.moveTo(-r, -shaft);
+      ctx.quadraticCurveTo(0, top - r * 0.35 * bend, r, -shaft);
+      if (!flipped) {
+        // 裾の波
+        for (let i = 3; i >= 0; i--) {
+          const x0 = -r + (r * 2) * (i + 1) / 4;
+          const x1 = -r + (r * 2) * i / 4;
+          ctx.quadraticCurveTo((x0 + x1) / 2, -shaft + 8 * s, x1, -shaft);
+        }
+      } else ctx.lineTo(-r, -shaft);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 骨
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const x = (r * i) / 2;
+        ctx.moveTo(0, -shaft);
+        ctx.lineTo(x, -shaft - (r * 0.55 * bend) * (1 - Math.abs(i) / 2.4));
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ---- DOM ----
+    function render() {
+      if (!S) return;
+      const ms = elapsedMs();
+      const myFinal = S.canPlay ? S.info[S.me].final : null;
+      const shown = myFinal !== null ? myFinal : (S.over ? Math.max(...Object.values(finalsMap())) : ms);
+      $('clock').innerHTML = '<b>' + (shown / 1000).toFixed(1) + '</b> 秒';
+
+      const banner = $('banner');
+      const before = Date.now() < S.startAt;
+      if (before) setBanner('READY', '');
+      else if (S.canPlay && S.flipped) setBanner('ひっくり返った！', 'bad');
+      else if (S.canPlay && S.info[S.me].won) setBanner('守りきった！', 'gold');
+      else if (S.simT < 1.2) setBanner('START', '');
+      else setBanner('', '');
+      banner.dataset.state = before ? 'ready' : S.flipped ? 'flipped' : 'play';
+
+      const bar = $('gaugeBar');
+      const g = S.canPlay ? S.gauge : 0;
+      bar.style.width = g.toFixed(1) + '%';
+      bar.className = g > 75 ? 'danger' : g > 45 ? 'warn' : '';
+      $('hint').style.display = S.simT < 8 && S.canPlay ? '' : 'none';
+    }
+
+    function setBanner(text, cls) {
+      const b = $('banner');
+      if (b.textContent !== text) b.textContent = text;
+      if (b.className !== cls) b.className = cls;
+    }
+
+    function renderPlayers() {
+      const box = $('players');
+      box.textContent = '';
+      S.players.forEach((p) => {
+        const inf = S.info[p.id];
+        const row = document.createElement('div');
+        row.className = 'pl' + (p.id === S.me ? ' me' : '') + (inf.final !== null && !inf.won ? ' out' : '');
+        row.dataset.player = p.id;
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = p.name + (p.isCpu ? ' 🤖' : '') + (p.id === S.me ? '（あなた）' : '');
+        const st = document.createElement('div');
+        st.className = 'st';
+        st.textContent = inf.final === null ? '☂' : (inf.won ? '☂ ' : '✕ ') + (inf.final / 1000).toFixed(1) + 's';
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        const fill = document.createElement('div');
+        fill.style.width = inf.gauge.toFixed(0) + '%';
+        if (inf.gauge > 75) fill.className = 'danger';
+        bar.append(fill);
+        row.append(name, st, bar);
+        box.append(row);
+      });
+    }
+
+    function showResult() {
+      const box = $('resultBox');
+      box.textContent = '';
+      const order = ranking();
+      const h = document.createElement('h2');
+      h.textContent = '🏆 ' + nameOf(order[0]) + ' の勝ち！';
+      box.append(h);
+      order.forEach((id, i) => {
+        const inf = S.info[id];
+        const row = document.createElement('div');
+        row.className = 'rrow' + (i === 0 ? ' top' : '');
+        row.dataset.player = id;
+        const medal = document.createElement('div');
+        medal.textContent = ['🥇', '🥈', '🥉'][i] || String(i + 1);
+        const who = document.createElement('div');
+        who.className = 'who';
+        who.textContent = nameOf(id) + (id === S.me ? '（あなた）' : '');
+        const time = document.createElement('div');
+        time.className = 'time';
+        time.textContent = (inf.final / 1000).toFixed(2) + ' 秒' + (inf.won ? ' 守りきり' : '');
+        row.append(medal, who, time);
+        box.append(row);
+      });
+      $('overlay').hidden = false;
+    }
+
+    // ================================================================
+    // 初期化
+    // ================================================================
+    Hitsumabushi.init({
+      onCreateMatch: () => {
+        const stage = $('stage');
+        stage.addEventListener('pointerdown', onPointerDown);
+        stage.addEventListener('pointermove', onPointerMove);
+        stage.addEventListener('pointerup', onPointerUp);
+        stage.addEventListener('pointercancel', onPointerUp);
+        stage.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+        stage.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+        stage.addEventListener('contextmenu', (e) => e.preventDefault());
+        const setKey = (e, down) => {
+          if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = down;
+          else if (e.key === 'ArrowRight' || e.key === 'd') keys.right = down;
+          else return;
+          e.preventDefault();
+        };
+        document.addEventListener('keydown', (e) => setKey(e, true));
+        document.addEventListener('keyup', (e) => setKey(e, false));
+        window.addEventListener('blur', () => { keys.left = false; keys.right = false; drag = null; });
+
+        if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas);
+        fit();
+
+        const loop = (now) => {
+          simulate();
+          render();
+          draw(now);
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+        // 裏のタブでは描画が止まるので、判定と送信はタイマーでも進める
+        setInterval(() => {
+          simulate();
+          housekeeping();
+          if (S && !S.over) renderPlayers();
+        }, 100);
+      },
+
+      // 毎試合（リマッチ含む）の開始時。試合の状態・タイマー・表示はすべてここで作り直す
+      onStartMatch: (config) => {
+        clearTimers();
+        keys.left = false;
+        keys.right = false;
+        drag = null;
+        leaves.length = 0;
+        S = newState(config);
+        document.body.classList.toggle('spectating', !S.canPlay);
+        document.body.classList.toggle('transparent', !!config.isObsMode);
+        $('overlay').hidden = true;
+        $('resultBox').textContent = '';
+        if (Hitsumabushi.isGameMaster()) planCpu();
+        renderPlayers();
+        render();
+        const queued = pending.filter((q) => q.p.m === S.match);
+        pending = pending.filter((q) => q.p.m > S.match);
+        queued.forEach((q) => applyPacket(q.p, q.senderId));
+      },
+
+      // 途中から参加したとき（観戦者・再接続）。経過時間と、記録が確定した人を復元する
+      onMatchState: (state) => {
+        if (!state || !state.finals) return;
+        if (Number.isFinite(state.el) && state.el > 0) {
+          S.startAt = Date.now() - state.el;
+          S.simT = state.el / 1000;
+        }
+        const won = state.wonIds || [];
+        Object.entries(state.finals).forEach(([id, ms]) => recordFinal(id, ms, won.includes(id)));
+      },
+
+      onObsModeChange: (isObs) => {
+        document.body.classList.toggle('transparent', !!isObs);
+      },
+
+      onGameData: (p, senderId) => {
+        if (Hitsumabushi.phase === 'over') return;
+        if (!p || typeof p.m !== 'number') return;
+        if (!S || p.m > S.match) { pending.push({ p, senderId }); return; }
+        if (p.m < S.match) return; // 前の試合の残り
+        applyPacket(p, senderId);
+      },
+    });
+  </script>
+</body>
+</html>
